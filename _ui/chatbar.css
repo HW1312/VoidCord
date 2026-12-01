@@ -1,0 +1,15 @@
+/* Chat input: in a narrow window the chat-bar buttons of all the plugins squeeze the text field to almost nothing
+   (one word per line). The field keeps a minimum width; the buttons move to their own row below it when they no
+   longer fit beside it. Always on, whatever plugins are enabled. */
+[class*="channelTextArea_"] [class*="inner_"] {
+    flex-wrap: wrap;
+}
+
+[class*="channelTextArea_"] [class*="inner_"] > [class*="textArea_"] {
+    flex: 1 1 260px;
+    min-width: 260px;
+}
+
+[class*="channelTextArea_"] [class*="inner_"] > [class*="buttons_"] {
+    margin-left: auto;
+}
