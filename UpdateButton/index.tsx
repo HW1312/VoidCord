@@ -21,7 +21,7 @@ import { checkForUpdates, update } from "@utils/updater";
 import { findComponentByCodeLazy } from "@webpack";
 import { Popout, useEffect, useRef, useState } from "@webpack/common";
 
-import { Badge, Button, Icon, ICONS, notify, Popover, Section, Sheet, Spinner, useListener } from "../_ui";
+import { Button, Icon, ICONS, notify, Popover, Section, Sheet, Spinner, useListener } from "../_ui";
 import { LOGO } from "./logo";
 
 import gitHash from "~git-hash";
@@ -375,7 +375,7 @@ function Panel({ ready, preview }: { ready: boolean; preview: boolean; }) {
                 <div className={classes(cl("hero"), ready && cl("hero-ready"))}>
                     <VoidLogo active={ready || busy()} />
                     <div className={cl("hero-name")}>VoidCord</div>
-                    <Badge color="gray" title="All releases on GitHub" onClick={() => window.open(`https://github.com/${REPO}/releases`, "_blank")}>{gitHash}</Badge>
+                    <button type="button" className={cl("hero-version")} title="All releases on GitHub" onClick={() => window.open(`https://github.com/${REPO}/releases`, "_blank")}>{gitHash}</button>
                     <div className={classes(cl("status"), cl(`status-${tone}`))}>
                         <span className={classes(cl("dot"), cl(`dot-${tone}`), ready && cl("dot-ready"), busy() && cl("dot-busy"))} />
                         {status}

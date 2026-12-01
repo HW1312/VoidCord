@@ -102,16 +102,8 @@
     align-items: center;
     gap: 6px;
     margin: -4px 0 4px;
-    padding: 18px 12px 14px;
-    overflow: hidden;
-    border: 1px solid var(--vc-ui-sep);
-    border-radius: 12px;
-    background: var(--vc-ui-group);
+    padding: 14px 12px 10px;
     text-align: center;
-}
-
-.vc-updatebtn-hero-ready {
-    border-color: var(--vc-ui-edge);
 }
 
 .vc-updatebtn-hero-name {
@@ -121,6 +113,21 @@
     font-size: 20px;
     font-weight: 600;
     letter-spacing: -0.01em;
+}
+
+/* Build version: plain text, opens the releases on GitHub */
+.vc-updatebtn-hero-version {
+    padding: 0;
+    border: 0;
+    background: none;
+    color: var(--vc-ui-dim);
+    font-family: var(--vc-ui-mono);
+    font-size: 12px;
+    cursor: pointer;
+}
+
+.vc-updatebtn-hero-version:hover {
+    color: var(--vc-ui-title);
 }
 
 .vc-updatebtn-hero-sub {
@@ -134,10 +141,6 @@
     align-items: center;
     gap: 6px;
     margin-top: 6px;
-    padding: 4px 10px 4px 8px;
-    border: 1px solid var(--vc-ui-edge);
-    border-radius: 8px;
-    background: var(--vc-ui-field);
     color: var(--vc-ui-title);
     font-size: 13px;
     font-weight: 500;
