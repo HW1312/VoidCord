@@ -10,6 +10,7 @@
 
 import "./fonts.generated.css";
 import "./ui.css";
+import "./chatbar.css";
 
 import { classNameFactory } from "@api/Styles";
 import ErrorBoundary from "@components/ErrorBoundary";
