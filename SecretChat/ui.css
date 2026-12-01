@@ -2263,3 +2263,20 @@ video.vc-secretchat-file-media {
 .vc-secretchat-vault-open:hover {
     color: var(--vc-ui-green);
 }
+
+/* Video whose picture this PC can't decode (sound only) */
+.vc-secretchat-player-nopicture {
+    position: absolute;
+    top: 14px;
+    right: 14px;
+    left: 14px;
+    z-index: 2;
+    padding: 10px 12px;
+    border-radius: 10px;
+    background: rgb(255 255 255 / 8%);
+    color: var(--vc-ui-title, #fff);
+    font-size: 12px;
+    line-height: 1.4;
+    text-align: center;
+    pointer-events: none;
+}

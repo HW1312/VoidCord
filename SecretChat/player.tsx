@@ -97,6 +97,8 @@ export function VideoPlayer({ src, name, style, big, autoPlay, startAt, noPip }:
     const [loop, setLoop] = useState(false);
     const [fullscreen, setFullscreen] = useState(false);
     const [idle, setIdle] = useState(false);
+    // Sound plays but this PC can't decode the picture (usually H.265/HEVC from phones without hardware decoding)
+    const [noPicture, setNoPicture] = useState(false);
     const idleTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
 
     const I = ICON;
@@ -206,7 +208,12 @@ export function VideoPlayer({ src, name, style, big, autoPlay, startAt, noPip }:
                 onPause={() => { setPlaying(false); setIdle(false); }}
                 onTimeUpdate={e => setCurrent(e.currentTarget.currentTime)}
                 onDurationChange={e => setDuration(e.currentTarget.duration)}
-                onLoadedMetadata={e => { if (startAt) e.currentTarget.currentTime = startAt; }}
+                preload="auto"
+                onLoadedMetadata={e => {
+                    // A tiny seek makes Chromium paint the first frame instead of leaving a black box until play
+                    e.currentTarget.currentTime = startAt || 0.001;
+                    setNoPicture(e.currentTarget.videoWidth === 0);
+                }}
                 onProgress={e => {
                     const b = e.currentTarget.buffered;
                     if (b.length && e.currentTarget.duration) setBuffered(b.end(b.length - 1) / e.currentTarget.duration);
@@ -217,6 +224,12 @@ export function VideoPlayer({ src, name, style, big, autoPlay, startAt, noPip }:
                     if (el.volume !== volume || el.muted !== muted) setVol({ volume: el.volume, muted: el.muted });
                 }}
             />
+
+            {noPicture && (
+                <div className={cl("nopicture")}>
+                    This PC can't show this video's picture, only its sound. It's probably H.265 (HEVC) from a phone – turn on Hardware Acceleration in Discord's settings (Advanced) and restart Discord.
+                </div>
+            )}
 
             {!playing && (
                 <button type="button" className={cl("bigplay")} aria-label="Play" onClick={toggle}>
