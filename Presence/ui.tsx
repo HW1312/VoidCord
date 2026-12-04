@@ -1,5 +1,5 @@
 /*
- * Presence – settings panel
+ * Presence – window, settings panel & title bar button
  * SPDX-License-Identifier: GPL-3.0-or-later
  */
 
@@ -8,15 +8,20 @@ import "./ui.css";
 import { classNameFactory } from "@api/Styles";
 import ErrorBoundary from "@components/ErrorBoundary";
 import { chooseFile } from "@utils/web";
+import { findComponentByCodeLazy } from "@webpack";
 import { showToast, useState } from "@webpack/common";
 
-import { Avatar, Badge, Button, confirm, Field, ICONS, Note, Row, Section, Select, Sheet, strokeIcon, TextField, ToggleRow, useListener } from "../_ui";
+import { Avatar, Badge, Button, confirm, Field, Icon, ICONS, Note, openWindow, Row, Section, Segmented, Select, Sheet, strokeIcon, TextField, ToggleRow, useListener } from "../_ui";
 import { ActivityKind, activePreset, DEFAULT_APP_ID, getPresets, isLive, KINDS, listeners, liveError, Native, newPreset, Preset, savePresets, settings, TimestampMode, updatePreset } from "./index";
 
 const cl = classNameFactory("vc-presence-");
+const HeaderBarIcon = findComponentByCodeLazy(".HEADER_BAR_BADGE_BOTTOM,", 'position:"bottom"');
 // Lucide sparkles
 const SPARK = strokeIcon("M9.937 15.5A2 2 0 0 0 8.5 14.063l-6.135-1.582a.5.5 0 0 1 0-.962L8.5 9.936A2 2 0 0 0 9.937 8.5l1.582-6.135a.5.5 0 0 1 .963 0L14.063 8.5A2 2 0 0 0 15.5 9.937l6.135 1.581a.5.5 0 0 1 0 .964L15.5 14.063a2 2 0 0 0-1.437 1.437l-1.582 6.135a.5.5 0 0 1-.963 0z", "M20 3v4", "M22 5h-4", "M4 17v2", "M5 18H3");
 const HEADER = { title: "Presence", icon: SPARK, iconColor: "purple" } as const;
+
+type Tab = "text" | "pictures" | "more";
+const TABS: { value: Tab; label: string; }[] = [{ value: "text", label: "Text" }, { value: "pictures", label: "Pictures" }, { value: "more", label: "More" }];
 
 const TIMESTAMPS: { value: TimestampMode; label: string; }[] = [
     { value: "none", label: "No time" },
@@ -37,7 +42,7 @@ function fileToBase64(file: File) {
     });
 }
 
-/** Text field with an upload button next to it: a picked picture is uploaded and its link filled in. */
+/** Link field with an upload button: a picked picture is uploaded and its link filled in. */
 function PictureField({ label, value, onChange }: { label: string; value: string; onChange(v: string): void; }) {
     const [busy, setBusy] = useState(false);
     const pick = async () => {
@@ -53,80 +58,75 @@ function PictureField({ label, value, onChange }: { label: string; value: string
         finally { setBusy(false); }
     };
     return (
-        <Field label={label} hint="A link to a picture, or an asset key of your own Discord application.">
+        <Field label={label}>
             <div className={cl("picture")}>
                 <Avatar src={isHttp(value) ? value.trim() : undefined} fallback={ICONS.image} size={36} square />
-                <TextField value={value} placeholder="https://… or asset key" onChange={onChange} />
-                <Button small variant="gray" disabled={busy} onClick={() => void pick()}>{busy ? "Uploading…" : "Upload"}</Button>
+                <TextField value={value} placeholder="Link or asset key" onChange={onChange} />
+                <Button small variant="gray" disabled={busy} onClick={() => void pick()}>{busy ? "…" : "Upload"}</Button>
             </div>
         </Field>
     );
 }
 
-function Editor({ preset }: { preset: Preset; }) {
+function Editor({ preset, tab }: { preset: Preset; tab: Tab; }) {
     const set = (patch: Partial<Preset>) => updatePreset(preset.id, patch);
     const text = (key: keyof Preset, placeholder: string, max = 128) =>
         <TextField value={preset[key]} placeholder={placeholder} maxLength={max} onChange={v => set({ [key]: v })} />;
 
+    if (tab === "text") return (
+        <Section>
+            <div className={cl("pair")}>
+                <Field label="Kind"><Select<ActivityKind> value={preset.kind} options={KINDS} onChange={v => set({ kind: v })} /></Field>
+                <Field label="Name">{text("name", `${kindLabel(preset.kind)} …`)}</Field>
+            </div>
+            <Field label="First line">{text("details", "e.g. Survival on Hypixel")}</Field>
+            <Field label="Second line">{text("state", "e.g. In a party")}</Field>
+            {preset.kind === "1" && <Field label="Stream link" hint="Twitch or YouTube – Discord adds a Watch button.">{text("url", "https://twitch.tv/…", 256)}</Field>}
+            <Field label="Timer"><Select<TimestampMode> value={preset.timestamps} options={TIMESTAMPS} onChange={v => set({ timestamps: v })} /></Field>
+            {preset.timestamps === "custom" && (
+                <div className={cl("pair")}>
+                    <Field label="Start"><input type="datetime-local" className="vc-ui-field" value={preset.start} onChange={e => set({ start: e.currentTarget.value })} /></Field>
+                    <Field label="End" hint="With an end Discord counts down."><input type="datetime-local" className="vc-ui-field" value={preset.end} onChange={e => set({ end: e.currentTarget.value })} /></Field>
+                </div>
+            )}
+        </Section>
+    );
+
+    if (tab === "pictures") return (
+        <Section footer="A link to a picture, or an asset key of your own Discord application. Uploads go to Litterbox (72 h, Catbox while Litterbox is down) – only the picture.">
+            <PictureField label="Large picture" value={preset.largeImage} onChange={v => set({ largeImage: v })} />
+            <Field label="Large picture text">{text("largeText", "Shown when hovering")}</Field>
+            <PictureField label="Small picture" value={preset.smallImage} onChange={v => set({ smallImage: v })} />
+            <Field label="Small picture text">{text("smallText", "Shown when hovering")}</Field>
+        </Section>
+    );
+
     return (
-        <>
-            <Section title="Activity">
-                <Field label="Kind">
-                    <Select<ActivityKind> value={preset.kind} options={KINDS} onChange={v => set({ kind: v })} />
-                </Field>
-                <Field label="Name" hint={`Shown as "${kindLabel(preset.kind)} …" on your profile.`}>{text("name", "e.g. Minecraft")}</Field>
-                <Field label="First line">{text("details", "Details, e.g. Survival on Hypixel")}</Field>
-                <Field label="Second line">{text("state", "State, e.g. In a party")}</Field>
-                {preset.kind === "1" && <Field label="Stream link" hint="Twitch or YouTube. Discord shows a Watch button for it.">{text("url", "https://twitch.tv/…", 256)}</Field>}
-            </Section>
-
-            <Section title="Pictures">
-                <PictureField label="Large picture" value={preset.largeImage} onChange={v => set({ largeImage: v })} />
-                <Field label="Large picture text">{text("largeText", "Shown when hovering the picture")}</Field>
-                <PictureField label="Small picture" value={preset.smallImage} onChange={v => set({ smallImage: v })} />
-                <Field label="Small picture text">{text("smallText", "Shown when hovering the small picture")}</Field>
-            </Section>
-
-            <Section title="Time">
-                <Field label="Timer">
-                    <Select<TimestampMode> value={preset.timestamps} options={TIMESTAMPS} onChange={v => set({ timestamps: v })} />
-                </Field>
-                {preset.timestamps === "custom" && (
-                    <div className={cl("pair")}>
-                        <Field label="Start"><input type="datetime-local" className="vc-ui-field" value={preset.start} onChange={e => set({ start: e.currentTarget.value })} /></Field>
-                        <Field label="End" hint="With an end, Discord shows a countdown."><input type="datetime-local" className="vc-ui-field" value={preset.end} onChange={e => set({ end: e.currentTarget.value })} /></Field>
-                    </div>
-                )}
-            </Section>
-
-            <Section title="Buttons" footer="Up to two buttons with links. You never see your own buttons – only others do.">
-                <div className={cl("pair")}>
-                    <Field label="Button 1">{text("button1", "Label", 32)}</Field>
-                    <Field label="Link">{text("button1Url", "https://…", 512)}</Field>
-                </div>
-                <div className={cl("pair")}>
-                    <Field label="Button 2">{text("button2", "Label", 32)}</Field>
-                    <Field label="Link">{text("button2Url", "https://…", 512)}</Field>
-                </div>
-            </Section>
-
-            <Section title="More" footer="The application ID only matters if you use asset keys of your own Discord application. Without one, Discord shows your pictures through its proxy.">
-                <div className={cl("pair")}>
-                    <Field label="Party size">{text("partySize", "e.g. 2", 6)}</Field>
-                    <Field label="Party max">{text("partyMax", "e.g. 4", 6)}</Field>
-                </div>
-                <Field label="Application ID (optional)">{text("appId", DEFAULT_APP_ID, 20)}</Field>
-            </Section>
-        </>
+        <Section footer="You never see your own buttons – only others do. The application ID only matters for asset keys of your own Discord application.">
+            <div className={cl("pair")}>
+                <Field label="Button 1">{text("button1", "Label", 32)}</Field>
+                <Field label="Link">{text("button1Url", "https://…", 512)}</Field>
+            </div>
+            <div className={cl("pair")}>
+                <Field label="Button 2">{text("button2", "Label", 32)}</Field>
+                <Field label="Link">{text("button2Url", "https://…", 512)}</Field>
+            </div>
+            <div className={cl("pair")}>
+                <Field label="Party size">{text("partySize", "e.g. 2", 6)}</Field>
+                <Field label="Party max">{text("partyMax", "e.g. 4", 6)}</Field>
+            </div>
+            <Field label="Application ID (optional)">{text("appId", DEFAULT_APP_ID, 20)}</Field>
+        </Section>
     );
 }
 
-function Panel() {
+function Window({ close }: { close(): void; }) {
     const s = settings.use(["enabled", "activeId", "presets"]);
     useListener(listeners);
     const presets = getPresets();
     const active = activePreset();
     const [editId, setEditId] = useState(active?.id ?? presets[0]?.id ?? "");
+    const [tab, setTab] = useState<Tab>("text");
     const editing = presets.find(p => p.id === editId) ?? presets[0];
     const live = isLive();
 
@@ -134,6 +134,7 @@ function Panel() {
         const p = newPreset({ name: `Preset ${presets.length + 1}` });
         savePresets([...presets, p]);
         setEditId(p.id);
+        setTab("text");
     };
     const duplicate = (p: Preset) => {
         const copy = newPreset({ ...p, name: `${p.name} copy` });
@@ -149,44 +150,73 @@ function Panel() {
         if (editId === p.id) setEditId(rest[0].id);
     };
 
-    const subtitle = !s.enabled ? "Off – nothing is shown"
-        : liveError ? liveError
-            : active ? `Live: ${kindLabel(active.kind)} ${active.name || "…"}`
-                : "Pick a preset to show";
+    const subtitle = !s.enabled ? "Off" : liveError ? liveError : active ? `Live: ${kindLabel(active.kind)} ${active.name || "…"}` : "Pick a preset";
+    const isActive = editing?.id === s.activeId;
 
     return (
-        <Sheet embedded header={{ ...HEADER, subtitle, live }}>
-            <Section title="Show">
-                <ToggleRow icon={SPARK} color="purple" title="Show my activity" subtitle="Others see it on your profile and in the member list." checked={s.enabled}
-                    onChange={v => { settings.store.enabled = v; }} />
+        <Sheet
+            onClose={close}
+            height="min(600px, 85vh)"
+            header={{ ...HEADER, subtitle, live, actions: <Button small variant={s.enabled ? "tinted" : "gray"} color={s.enabled ? "green" : "gray"} onClick={() => { settings.store.enabled = !s.enabled; }}>{s.enabled ? "On" : "Off"}</Button> }}
+            top={
+                <div className={cl("top")}>
+                    <div className={cl("chips")}>
+                        {presets.map(p => (
+                            <button key={p.id} type="button" className={cl("chip", p.id === editing?.id && "chip-on")} onClick={() => setEditId(p.id)}>
+                                <Avatar src={isHttp(p.largeImage) ? p.largeImage.trim() : undefined} fallback={SPARK} size={20} square />
+                                <span>{p.name || "Unnamed"}</span>
+                                {p.id === s.activeId && <Badge color={live ? "green" : "gray"} solid={live}>{live ? "LIVE" : "USED"}</Badge>}
+                            </button>
+                        ))}
+                        <button type="button" className={cl("chip")} onClick={add} title="New preset"><Icon path={ICONS.plus} size={14} /></button>
+                    </div>
+                    <Segmented<Tab> small value={tab} options={TABS} onChange={setTab} />
+                </div>
+            }
+            footer={editing && (
+                <div className={cl("foot")}>
+                    <Button small variant="gray" icon={ICONS.copy} onClick={() => duplicate(editing)}>Duplicate</Button>
+                    <Button small variant="gray" icon={ICONS.trash} onClick={() => void remove(editing)}>Delete</Button>
+                    <span className={cl("grow")} />
+                    {!isActive && <Button small onClick={() => { settings.store.activeId = editing.id; }}>Use this preset</Button>}
+                </div>
+            )}
+        >
+            {editing && <Editor key={editing.id} preset={editing} tab={tab} />}
+        </Sheet>
+    );
+}
+
+export function openPresenceWindow() {
+    openWindow(close => <Window close={close} />, { size: "medium" });
+}
+
+// ---------------------------------------------------------------- Settings
+
+function Panel() {
+    const s = settings.use(["enabled", "activeId"]);
+    useListener(listeners);
+    const active = activePreset();
+    const live = isLive();
+    return (
+        <Sheet embedded header={{ ...HEADER, subtitle: !s.enabled ? "Off" : live ? `Live: ${kindLabel(active!.kind)} ${active!.name}` : liveError || "Pick a preset", live, actions: <Button icon={SPARK} onClick={openPresenceWindow}>Open</Button> }}>
+            <Section>
+                <ToggleRow icon={SPARK} color="purple" title="Show my activity" subtitle="The title bar button opens the editor." checked={s.enabled} onChange={v => { settings.store.enabled = v; }} />
             </Section>
-
-            <Section title="Presets" right={<Button small variant="tinted" icon={ICONS.plus} onClick={add}>New</Button>}>
-                {presets.map(p => (
-                    <Row key={p.id}
-                        leading={<Avatar src={isHttp(p.largeImage) ? p.largeImage.trim() : undefined} fallback={SPARK} size={32} square />}
-                        title={<span className={cl("name")}>{p.name || "Unnamed"}{p.id === s.activeId && <Badge color={live ? "green" : "gray"} solid={live}>{live ? "LIVE" : "CHOSEN"}</Badge>}</span>}
-                        subtitle={[kindLabel(p.kind), p.details, p.state].filter(Boolean).join(" · ")}
-                        onClick={() => setEditId(p.id)}
-                        className={p.id === editing?.id ? cl("editing") : undefined}
-                        trailing={
-                            <div className={cl("actions")}>
-                                {p.id !== s.activeId && <Button small variant="tinted" onClick={e => { e.stopPropagation(); settings.store.activeId = p.id; }}>Use</Button>}
-                                <Button small variant="gray" icon={ICONS.copy} onClick={e => { e.stopPropagation(); duplicate(p); }} />
-                                <Button small variant="gray" icon={ICONS.trash} onClick={e => { e.stopPropagation(); void remove(p); }} />
-                            </div>
-                        }
-                    />
-                ))}
-            </Section>
-
-            {editing && <Editor key={editing.id} preset={editing} />}
-
-            <Note>
-                Everything stays on this PC. Uploaded pictures go to Litterbox (deleted after 72 h, Catbox while Litterbox is down) – only the picture, nothing else. Discord needs activity sharing turned on (Settings → Activity Privacy) for others to see it.
-            </Note>
+            <Note>Everything stays on this PC. Others need activity sharing turned on in your Discord settings (Activity Privacy) to see it.</Note>
         </Sheet>
     );
 }
 
 export const SettingsPanel = ErrorBoundary.wrap(Panel, { noop: true });
+
+// ---------------------------------------------------------------- Title bar
+
+export function renderTitleBarButton() {
+    return (
+        <ErrorBoundary key="vc-presence-titlebar" noop>
+            <HeaderBarIcon className={cl("btn-titlebar")} onClick={openPresenceWindow} tooltip="Presence"
+                icon={() => <Icon path={SPARK} size={20} className="vc-ui-tb-icon" />} />
+        </ErrorBoundary>
+    );
+}

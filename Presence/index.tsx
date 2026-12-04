@@ -10,7 +10,8 @@ import { Logger } from "@utils/Logger";
 import definePlugin, { OptionType, type PluginNative } from "@utils/types";
 import { ApplicationAssetUtils, FluxDispatcher } from "@webpack/common";
 
-import { SettingsPanel } from "./ui";
+import { titleBarSlot } from "../_ui";
+import { openPresenceWindow, renderTitleBarButton, SettingsPanel } from "./ui";
 
 const logger = new Logger("Presence");
 export const Native = VencordNative.pluginHelpers.Presence as PluginNative<typeof import("./native")>;
@@ -219,7 +220,21 @@ export default definePlugin({
     tags: ["Activity", "Customisation", "Fun"],
     settings,
 
+    patches: [
+        {
+            // Left side of the title bar (next to Back/Forward & Inbox): append the button at the end
+            find: '?"BACK_FORWARD_NAVIGATION":',
+            replacement: {
+                match: /(leading:.{0,2500}?)\]\}\),title:/,
+                replace: "$1,$self.renderTitleBarButton()]}),title:"
+            }
+        }
+    ],
+
+    renderTitleBarButton: titleBarSlot("Presence", renderTitleBarButton),
+
     toolboxActions: {
+        "Presence": () => openPresenceWindow(),
         "Presence: toggle": () => { settings.store.enabled = !settings.store.enabled; }
     },
 

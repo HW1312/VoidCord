@@ -1,5 +1,50 @@
 /* Presence – a few specials; everything else comes from the shared _ui kit */
 
+.vc-presence-top {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+}
+
+.vc-presence-chips {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+}
+
+.vc-presence-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    height: 28px;
+    padding: 0 9px;
+    border: 1px solid var(--vc-ui-edge);
+    border-radius: 7px;
+    background: var(--vc-ui-group);
+    color: var(--vc-ui-text);
+    font-size: 12.5px;
+    font-weight: 500;
+    white-space: nowrap;
+    cursor: pointer;
+    transition: background 0.15s, color 0.15s, border-color 0.15s;
+}
+
+.vc-presence-chip:hover {
+    background: var(--vc-ui-group-hover);
+    color: var(--vc-ui-title);
+}
+
+.vc-presence-chip-on {
+    border-color: var(--vc-ui-title);
+    color: var(--vc-ui-title);
+}
+
+.vc-presence-chip > span {
+    max-width: 140px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
 .vc-presence-picture {
     display: flex;
     align-items: center;
@@ -17,17 +62,17 @@
     gap: 0 12px;
 }
 
-.vc-presence-name {
-    display: inline-flex;
-    align-items: center;
-    gap: 8px;
-}
-
-.vc-presence-actions {
+.vc-presence-foot {
     display: flex;
+    align-items: center;
     gap: 6px;
 }
 
-.vc-presence-editing {
-    background: var(--vc-ui-group-hover);
+.vc-presence-grow {
+    flex: 1;
+}
+
+.vc-presence-btn-titlebar,
+.vc-presence-btn-titlebar svg {
+    -webkit-app-region: no-drag;
 }
