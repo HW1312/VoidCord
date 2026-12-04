@@ -45,6 +45,20 @@
     text-overflow: ellipsis;
 }
 
+.vc-presence-form {
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+    padding: 4px 2px;
+}
+
+.vc-presence-hint {
+    margin: 0;
+    color: var(--vc-ui-dim);
+    font-size: 12px;
+    line-height: 1.45;
+}
+
 .vc-presence-picture {
     display: flex;
     align-items: center;
@@ -59,7 +73,7 @@
 .vc-presence-pair {
     display: grid;
     grid-template-columns: 1fr 1fr;
-    gap: 0 12px;
+    gap: 14px 12px;
 }
 
 .vc-presence-foot {

@@ -11,7 +11,7 @@ import { chooseFile } from "@utils/web";
 import { findComponentByCodeLazy } from "@webpack";
 import { showToast, useState } from "@webpack/common";
 
-import { Avatar, Badge, Button, confirm, Field, Icon, ICONS, Note, openWindow, Row, Section, Segmented, Select, Sheet, strokeIcon, TextField, ToggleRow, useListener } from "../_ui";
+import { Avatar, Badge, Button, confirm, Field, Icon, ICONS, Note, openWindow, Section, Segmented, Select, Sheet, strokeIcon, TextField, ToggleRow, useListener } from "../_ui";
 import { ActivityKind, activePreset, DEFAULT_APP_ID, getPresets, isLive, KINDS, listeners, liveError, Native, newPreset, Preset, savePresets, settings, TimestampMode, updatePreset } from "./index";
 
 const cl = classNameFactory("vc-presence-");
@@ -74,7 +74,7 @@ function Editor({ preset, tab }: { preset: Preset; tab: Tab; }) {
         <TextField value={preset[key]} placeholder={placeholder} maxLength={max} onChange={v => set({ [key]: v })} />;
 
     if (tab === "text") return (
-        <Section>
+        <div className={cl("form")}>
             <div className={cl("pair")}>
                 <Field label="Kind"><Select<ActivityKind> value={preset.kind} options={KINDS} onChange={v => set({ kind: v })} /></Field>
                 <Field label="Name">{text("name", `${kindLabel(preset.kind)} …`)}</Field>
@@ -89,20 +89,21 @@ function Editor({ preset, tab }: { preset: Preset; tab: Tab; }) {
                     <Field label="End" hint="With an end Discord counts down."><input type="datetime-local" className="vc-ui-field" value={preset.end} onChange={e => set({ end: e.currentTarget.value })} /></Field>
                 </div>
             )}
-        </Section>
+        </div>
     );
 
     if (tab === "pictures") return (
-        <Section footer="A link to a picture, or an asset key of your own Discord application. Uploads go to Litterbox (72 h, Catbox while Litterbox is down) – only the picture.">
+        <div className={cl("form")}>
             <PictureField label="Large picture" value={preset.largeImage} onChange={v => set({ largeImage: v })} />
             <Field label="Large picture text">{text("largeText", "Shown when hovering")}</Field>
             <PictureField label="Small picture" value={preset.smallImage} onChange={v => set({ smallImage: v })} />
             <Field label="Small picture text">{text("smallText", "Shown when hovering")}</Field>
-        </Section>
+            <p className={cl("hint")}>A link to a picture, or an asset key of your own Discord application. Uploads go to Litterbox (72 h, Catbox while Litterbox is down) – only the picture.</p>
+        </div>
     );
 
     return (
-        <Section footer="You never see your own buttons – only others do. The application ID only matters for asset keys of your own Discord application.">
+        <div className={cl("form")}>
             <div className={cl("pair")}>
                 <Field label="Button 1">{text("button1", "Label", 32)}</Field>
                 <Field label="Link">{text("button1Url", "https://…", 512)}</Field>
@@ -116,7 +117,8 @@ function Editor({ preset, tab }: { preset: Preset; tab: Tab; }) {
                 <Field label="Party max">{text("partyMax", "e.g. 4", 6)}</Field>
             </div>
             <Field label="Application ID (optional)">{text("appId", DEFAULT_APP_ID, 20)}</Field>
-        </Section>
+            <p className={cl("hint")}>You never see your own buttons – only others do. The application ID only matters for asset keys of your own Discord application.</p>
+        </div>
     );
 }
 
