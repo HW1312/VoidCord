@@ -1,0 +1,33 @@
+/* Presence – a few specials; everything else comes from the shared _ui kit */
+
+.vc-presence-picture {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+}
+
+.vc-presence-picture > input {
+    flex: 1;
+    min-width: 0;
+}
+
+.vc-presence-pair {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 0 12px;
+}
+
+.vc-presence-name {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+}
+
+.vc-presence-actions {
+    display: flex;
+    gap: 6px;
+}
+
+.vc-presence-editing {
+    background: var(--vc-ui-group-hover);
+}
