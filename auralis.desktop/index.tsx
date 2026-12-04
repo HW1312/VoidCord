@@ -57,7 +57,7 @@ const settings = definePluginSettings({
     },
     showCover: {
         type: OptionType.BOOLEAN,
-        description: "Show the Spotify album cover (uploaded to Litterbox for 24 hours)",
+        description: "Show the Spotify album cover (uploaded to Litterbox for 24 hours, Catbox as fallback)",
         default: false,
         hidden: true,
         onChange: () => { resetCover(); refreshPresence(); updateCover(); }
@@ -118,7 +118,7 @@ function updateCover() {
         finally {
             if (version === coverVersion) {
                 coverPending = false;
-                coverRetryAt = Date.now() + 12000;
+                coverRetryAt = Date.now() + 1500;
                 refreshPresence();
             }
         }
@@ -143,7 +143,7 @@ function refreshPresence() {
 
 async function poll(version: number) {
     try {
-        const snapshot = await Native.readTrack();
+        const snapshot = await Native.readTrack(settings.store.share && settings.store.showCover);
         if (!running || version !== generation) return;
         track = snapshot.track;
         status = snapshot.status === "unsupported" ? "Only available on Windows"
@@ -158,7 +158,7 @@ async function poll(version: number) {
     if (!running || version !== generation) return;
     updateCover();
     refreshPresence();
-    timer = setTimeout(() => void poll(version), 500);
+    timer = setTimeout(() => void poll(version), 300);
 }
 
 const SettingsPanel = ErrorBoundary.wrap(() => {
@@ -175,7 +175,7 @@ const SettingsPanel = ErrorBoundary.wrap(() => {
     const coverState = !config.showCover ? "Off – nothing is uploaded"
         : coverAsset ? "Cover ready for Discord"
             : coverPending ? "Uploading the cover…"
-                : "Only the picture is uploaded to Litterbox, deleted after 24 h";
+                : "Only the picture is uploaded to Litterbox (24 h), Catbox if Litterbox is down";
 
     return (
         <Sheet embedded header={{ title: "Auralis", subtitle: "Your music, without linking your Spotify account", icon: NOTE_PATH, iconColor: "green" }}>

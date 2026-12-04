@@ -10,11 +10,12 @@ test("cover links must be own Litterbox uploads over HTTPS with no credentials",
     for (const url of ["http://litter.catbox.moe/ab12cd.jpg", "data:image/png;base64,test",
         "https://litter.catbox.moe.evil.example/ab12cd.jpg", cover.replace("https://", "https://user@"),
         cover.replace("litter.catbox.moe", "litter.catbox.moe:444"), "https://litter.catbox.moe/ab12cd.exe",
-        `${cover}?x=1`, "https://files.catbox.moe/ab12cd.jpg", "https://litter.catbox.moe/../x/ab12cd.jpg", 42, null]) {
+        `${cover}?x=1`, "https://files.catbox.moe/ab12cd.exe", "https://catbox.moe/ab12cd.jpg", "https://litter.catbox.moe/../x/ab12cd.jpg", 42, null]) {
         assert.equal(safeCoverUrl(url), null, String(url));
     }
     assert.equal(safeCoverUrl(cover), cover);
     assert.equal(safeCoverUrl("https://litter.catbox.moe/zz9988.png"), "https://litter.catbox.moe/zz9988.png");
+    assert.equal(safeCoverUrl("https://files.catbox.moe/4pwcaq.png"), "https://files.catbox.moe/4pwcaq.png");
 });
 test("track keys distinguish albums and do not collide on separators", () => {
     assert.notEqual(trackKey(track), trackKey({ ...track, album: "Other" }));

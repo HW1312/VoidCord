@@ -18,6 +18,11 @@ let watchdog: ReturnType<typeof setInterval> | undefined;
 let lastRead = 0;
 let lastSnapshot = 0;
 let retryAt = 0;
+let coverWanted = false;
+let trackSince = 0;
+let currentKey = "";
+// Covers the watcher sent for the current song, keyed like coverCache. Only the newest one is kept.
+const rawCovers = new Map<string, Buffer>();
 
 export function stopTrack(_event: IpcMainInvokeEvent): void {
     const child = watcher;
@@ -27,6 +32,8 @@ export function stopTrack(_event: IpcMainInvokeEvent): void {
     cached = { status: "idle", track: null };
     lastSnapshot = 0;
     retryAt = 0;
+    currentKey = "";
+    rawCovers.clear();
     child?.kill();
 }
 
@@ -42,7 +49,8 @@ function startWatcher() {
     child.stdout!.on("data", (chunk: string) => {
         if (watcher !== child) return;
         buffer += chunk;
-        if (buffer.length > 65536) { child.kill(); return; }
+        // Cover lines carry the picture as base64 (a few hundred KB).
+        if (buffer.length > 8_000_000) { child.kill(); return; }
         let newline: number;
         while ((newline = buffer.indexOf("\n")) >= 0) {
             const line = buffer.slice(0, newline).replace(/^\uFEFF/, "").trim();
@@ -50,12 +58,15 @@ function startWatcher() {
             let snapshot: Snapshot = { status: "error", track: null };
             try {
                 const parsed = JSON.parse(line);
+                if (parsed.status === "cover") { receiveCover(parsed); continue; }
                 const track = decodeTrack(parsed.track);
                 if (parsed.status === "idle") snapshot = { status: "idle", track: null };
                 else if (parsed.status === "ready" && track) snapshot = { status: "ready", track };
             } catch { /* Invalid snapshots clear the old song. */ }
             cached = snapshot;
             lastSnapshot = Date.now();
+            const key = snapshot.track ? trackKey(snapshot.track) : "";
+            if (key !== currentKey) { currentKey = key; trackSince = Date.now(); }
         }
     });
     const ended = () => {
@@ -85,9 +96,11 @@ function startWatcher() {
     watchdog.unref();
 }
 
-// Media IPC accepts no paths, commands, URLs or account credentials.
-export async function readTrack(_event: IpcMainInvokeEvent): Promise<Snapshot> {
+// Media IPC accepts no paths, commands, URLs or account credentials. wantCover = the cover opt-in, so a cover the
+// watcher hands over is uploaded right away instead of waiting for the renderer to ask.
+export async function readTrack(_event: IpcMainInvokeEvent, wantCover?: unknown): Promise<Snapshot> {
     if (process.platform !== "win32") return { status: "unsupported", track: null };
+    coverWanted = wantCover === true;
     lastRead = Date.now();
     if (!watcher && lastRead >= retryAt) startWatcher();
     if (lastSnapshot && lastRead - lastSnapshot > 10000) return { status: "error", track: null };
@@ -132,42 +145,80 @@ function imageType(image: Buffer): "jpg" | "png" | null {
     return null;
 }
 
-// Fixed host; only the picture is sent (no title, artist or account data). Litterbox deletes it after 24 hours.
+// Fixed hosts; only the picture is sent (no title, artist or account data). Litterbox deletes it after 24 hours;
+// Catbox (permanent) is only the fallback while Litterbox is down.
+const COVER_HOSTS = [
+    { url: "https://litterbox.catbox.moe/resources/internals/api.php", fields: { reqtype: "fileupload", time: "24h" } },
+    { url: "https://catbox.moe/user/api.php", fields: { reqtype: "fileupload" } }
+];
+
 async function uploadCover(image: Buffer): Promise<string | null> {
-    const wait = lastUpload + 3000 - Date.now();
+    const wait = lastUpload + 1000 - Date.now();
     if (wait > 0) await new Promise(r => setTimeout(r, wait));
     lastUpload = Date.now();
     const type = imageType(image)!;
-    const form = new FormData();
-    form.set("reqtype", "fileupload");
-    form.set("time", "24h");
-    form.set("fileToUpload", new Blob([new Uint8Array(image)], { type: type === "jpg" ? "image/jpeg" : "image/png" }), `cover.${type}`);
-    const response = await fetch("https://litterbox.catbox.moe/resources/internals/api.php", {
-        method: "POST", body: form, signal: AbortSignal.timeout(20000), redirect: "error"
-    });
-    return response.ok ? safeCoverUrl((await response.text()).trim()) : null;
+    for (const host of COVER_HOSTS) {
+        try {
+            const form = new FormData();
+            for (const [name, value] of Object.entries(host.fields)) form.set(name, value);
+            form.set("fileToUpload", new Blob([new Uint8Array(image)], { type: type === "jpg" ? "image/jpeg" : "image/png" }), `cover.${type}`);
+            const response = await fetch(host.url, { method: "POST", body: form, signal: AbortSignal.timeout(15000), redirect: "error" });
+            const url = response.ok ? safeCoverUrl((await response.text()).trim()) : null;
+            if (url) return url;
+        } catch { /* Try the next host. */ }
+    }
+    return null;
+}
+
+/** A cover line from the watcher: keep the picture and, after the opt-in, upload it straight away. */
+function receiveCover(parsed: { title?: unknown; artist?: unknown; album?: unknown; data?: unknown; }) {
+    if (typeof parsed.title !== "string" || typeof parsed.artist !== "string" || typeof parsed.album !== "string"
+        || typeof parsed.data !== "string" || parsed.data.length > 7_000_000) return;
+    const track = { title: parsed.title.trim().slice(0, 128), artist: parsed.artist.trim().slice(0, 128), album: parsed.album.trim().slice(0, 128) };
+    if (!track.title) return;
+    const image = Buffer.from(parsed.data, "base64");
+    if (!imageType(image)) return;
+    const key = trackKey(track);
+    rawCovers.clear();
+    rawCovers.set(key, image);
+    const cachedCover = coverCache.get(key);
+    if (cachedCover?.url && cachedCover.expires > Date.now()) return;
+    coverCache.delete(key);
+    if (coverWanted) void prepareCover(key, track);
+}
+
+/** Uploads the cover for one song once; parallel askers share the same request. */
+function prepareCover(key: string, track: { title: string; artist: string; album: string; }): Promise<string | null> {
+    const pending = coverRequests.get(key);
+    if (pending) return pending;
+    const request = (async () => {
+        let url: string | null = null;
+        let image: Buffer | null = null;
+        try {
+            // The watcher's picture arrives with the song; a one-shot read is only the fallback when it never came.
+            image = rawCovers.get(key)
+                ?? (currentKey === key && Date.now() - trackSince > 3000 ? await readSpotifyCover(track.title, track.artist) : null);
+            if (image) url = await uploadCover(image);
+        } catch { /* Cover failure must never interrupt music presence. */ }
+        if (coverCache.size >= 200) coverCache.delete(coverCache.keys().next().value!);
+        // Uploads live at least 24 h; reuse them for 20 h. No picture yet: ask again right away, Spotify sets it a
+        // moment after the title. Upload failed: wait a bit before the next try.
+        coverCache.set(key, { url, expires: Date.now() + (url ? 20 * 3600000 : image ? 8000 : 1500) });
+        return url;
+    })();
+    coverRequests.set(key, request);
+    void request.finally(() => { if (coverRequests.get(key) === request) coverRequests.delete(key); });
+    return request;
 }
 
 // Called only after the cover opt-in. Takes the song only to check the picture, nothing of it is sent anywhere.
 export async function findCover(_event: IpcMainInvokeEvent, title: unknown, artist: unknown, album: unknown): Promise<string | null> {
     if (process.platform !== "win32" || typeof title !== "string" || typeof artist !== "string" || typeof album !== "string"
         || !title.trim() || title.length > 128 || artist.length > 128 || album.length > 128) return null;
-    const key = trackKey({ title, artist, album });
+    coverWanted = true;
+    const track = { title: title.trim(), artist: artist.trim(), album: album.trim() };
+    const key = trackKey(track);
     const cachedCover = coverCache.get(key);
     if (cachedCover && cachedCover.expires > Date.now()) return cachedCover.url;
-    if (coverRequests.has(key)) return coverRequests.get(key)!;
-    const request = (async () => {
-        let url: string | null = null;
-        try {
-            const image = await readSpotifyCover(title.trim(), artist.trim());
-            if (image) url = await uploadCover(image);
-        } catch { /* Cover failure must never interrupt music presence. */ }
-        if (coverCache.size >= 200) coverCache.delete(coverCache.keys().next().value!);
-        // Uploads live 24 h; reuse them for 20 h. Misses are retried soon, Spotify may set the cover a bit later.
-        coverCache.set(key, { url, expires: Date.now() + (url ? 20 * 3600000 : 10000) });
-        return url;
-    })();
-    coverRequests.set(key, request);
-    try { return await request; }
-    finally { coverRequests.delete(key); }
+    return prepareCover(key, track);
 }
