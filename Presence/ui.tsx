@@ -123,7 +123,7 @@ function Editor({ preset, tab }: { preset: Preset; tab: Tab; }) {
 }
 
 function Window({ close }: { close(): void; }) {
-    const s = settings.use(["enabled", "activeId", "presets"]);
+    const s = settings.use(["show", "activeId", "presets"]);
     useListener(listeners);
     const presets = getPresets();
     const active = activePreset();
@@ -152,14 +152,14 @@ function Window({ close }: { close(): void; }) {
         if (editId === p.id) setEditId(rest[0].id);
     };
 
-    const subtitle = !s.enabled ? "Off" : liveError ? liveError : active ? `Live: ${kindLabel(active.kind)} ${active.name || "…"}` : "Pick a preset";
+    const subtitle = !s.show ? "Off" : liveError ? liveError : active ? `Live: ${kindLabel(active.kind)} ${active.name || "…"}` : "Pick a preset";
     const isActive = editing?.id === s.activeId;
 
     return (
         <Sheet
             onClose={close}
             height="min(600px, 85vh)"
-            header={{ ...HEADER, subtitle, live, actions: <Button small variant={s.enabled ? "tinted" : "gray"} color={s.enabled ? "green" : "gray"} onClick={() => { settings.store.enabled = !s.enabled; }}>{s.enabled ? "On" : "Off"}</Button> }}
+            header={{ ...HEADER, subtitle, live, actions: <Button small variant={s.show ? "tinted" : "gray"} color={s.show ? "green" : "gray"} onClick={() => { settings.store.show = !s.show; }}>{s.show ? "On" : "Off"}</Button> }}
             top={
                 <div className={cl("top")}>
                     <div className={cl("chips")}>
@@ -196,14 +196,14 @@ export function openPresenceWindow() {
 // ---------------------------------------------------------------- Settings
 
 function Panel() {
-    const s = settings.use(["enabled", "activeId"]);
+    const s = settings.use(["show", "activeId"]);
     useListener(listeners);
     const active = activePreset();
     const live = isLive();
     return (
-        <Sheet embedded header={{ ...HEADER, subtitle: !s.enabled ? "Off" : live ? `Live: ${kindLabel(active!.kind)} ${active!.name}` : liveError || "Pick a preset", live, actions: <Button icon={SPARK} onClick={openPresenceWindow}>Open</Button> }}>
+        <Sheet embedded header={{ ...HEADER, subtitle: !s.show ? "Off" : live ? `Live: ${kindLabel(active!.kind)} ${active!.name}` : liveError || "Pick a preset", live, actions: <Button icon={SPARK} onClick={openPresenceWindow}>Open</Button> }}>
             <Section>
-                <ToggleRow icon={SPARK} color="purple" title="Show my activity" subtitle="The title bar button opens the editor." checked={s.enabled} onChange={v => { settings.store.enabled = v; }} />
+                <ToggleRow icon={SPARK} color="purple" title="Show my activity" subtitle="The title bar button opens the editor." checked={s.show} onChange={v => { settings.store.show = v; }} />
             </Section>
             <Note>Everything stays on this PC. Others need activity sharing turned on in your Discord settings (Activity Privacy) to see it.</Note>
         </Sheet>

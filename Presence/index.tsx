@@ -73,7 +73,8 @@ export const settings = definePluginSettings({
         type: OptionType.COMPONENT,
         component: () => <SettingsPanel />
     },
-    enabled: {
+    // Not "enabled": that key is Vencord's own on/off switch for the whole plugin.
+    show: {
         type: OptionType.BOOLEAN,
         description: "Show the activity",
         default: false,
@@ -184,7 +185,7 @@ async function apply() {
     let activity: Record<string, unknown> | null = null;
     let error = "";
     try {
-        const preset = settings.store.enabled ? activePreset() : undefined;
+        const preset = settings.store.show ? activePreset() : undefined;
         if (preset) {
             activity = await buildActivity(preset, enabledAt);
             if (!activity) error = "Give the preset a name first.";
@@ -210,7 +211,7 @@ export function schedule(delay = 400) {
     timer = setTimeout(() => void apply(), delay);
 }
 
-export const isLive = () => running && settings.store.enabled && !!activePreset() && !liveError;
+export const isLive = () => running && settings.store.show && !!activePreset() && !liveError;
 
 export default definePlugin({
     name: "Presence",
@@ -235,7 +236,7 @@ export default definePlugin({
 
     toolboxActions: {
         "Presence": () => openPresenceWindow(),
-        "Presence: toggle": () => { settings.store.enabled = !settings.store.enabled; }
+        "Presence: toggle": () => { settings.store.show = !settings.store.show; }
     },
 
     start() {
