@@ -180,7 +180,10 @@ const brand = src => src.split("\n").map(l => (BRAND_KEEP.test(l) ? l : l.replac
  */
 const SOURCE_TWEAKS = [
     // BetterSettings eagerLoad: +15 000 CSS rules and +17 MB heap at start (bench, 2026-10-12)
-    ["plugins/betterSettings/index.tsx", /(eagerLoad: \{[^}]*?default: )true/, "$1false"]
+    ["plugins/betterSettings/index.tsx", /(eagerLoad: \{[^}]*?default: )true/, "$1false"],
+    // Chat bar buttons gone (2026-12-08): Discord's expression picker nav now also contains '"sticker")' and fits the
+    // match, Vencord patches only the first module it finds – often the picker. '"appLauncher")' is only in the chat bar.
+    ["plugins/_api/chatButtons.ts", /find: '"sticker"\)'/, `find: '"appLauncher")'`]
 ];
 
 function withBranding(fn) {
