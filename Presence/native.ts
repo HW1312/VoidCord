@@ -1,10 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import type { IpcMainInvokeEvent } from "electron";
 
-// Fixed hosts; only the picture is sent. Litterbox deletes it after 72 hours, Catbox (permanent) is the fallback
-// while Litterbox is down. Discord needs a public link to show a picture in an activity.
+// Fixed host; only the picture is sent. Catbox keeps it for good – a preset is meant to last, and Discord fetches the
+// picture again whenever someone looks at the activity. (Litterbox deleted pictures after 72 h, then they broke.)
 const HOSTS = [
-    { url: "https://litterbox.catbox.moe/resources/internals/api.php", fields: { reqtype: "fileupload", time: "72h" } },
     { url: "https://catbox.moe/user/api.php", fields: { reqtype: "fileupload" } }
 ];
 
@@ -17,11 +16,11 @@ function imageType(image: Buffer): "jpg" | "png" | "gif" | "webp" | null {
     return null;
 }
 
-/** Only links of our own uploads: HTTPS, Litterbox or Catbox, random short file name with a picture extension. */
+/** Only links of our own uploads: HTTPS, Catbox, random short file name with a picture extension. */
 function safeUrl(value: string): string | null {
     try {
         const url = new URL(value);
-        return url.protocol === "https:" && (url.hostname === "litter.catbox.moe" || url.hostname === "files.catbox.moe")
+        return url.protocol === "https:" && url.hostname === "files.catbox.moe"
             && !url.username && !url.password && !url.port && !url.search && !url.hash
             && /^\/[a-z0-9]{4,16}\.(?:jpg|png|gif|webp)$/i.test(url.pathname) ? url.href : null;
     } catch { return null; }

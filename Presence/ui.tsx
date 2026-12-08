@@ -12,7 +12,7 @@ import { findComponentByCodeLazy } from "@webpack";
 import { showToast, useEffect, useState } from "@webpack/common";
 
 import { Avatar, Badge, Button, confirm, Field, Icon, ICONS, Note, openWindow, Section, Segmented, Select, Sheet, strokeIcon, TextField, ToggleRow, useListener } from "../_ui";
-import { ActivityKind, activePreset, DEFAULT_APP_ID, getPresets, getSince, isLive, KINDS, listeners, liveError, Native, newPreset, Preset, savePresets, settings, TimestampMode, updatePreset } from "./index";
+import { ActivityKind, activePreset, DEFAULT_APP_ID, getPresets, getSince, pictureUrl, isLive, KINDS, listeners, liveError, Native, newPreset, Preset, savePresets, settings, TimestampMode, updatePreset } from "./index";
 
 const cl = classNameFactory("vc-presence-");
 const HeaderBarIcon = findComponentByCodeLazy(".HEADER_BAR_BADGE_BOTTOM,", 'position:"bottom"');
@@ -31,7 +31,6 @@ const TIMESTAMPS: { value: TimestampMode; label: string; }[] = [
 ];
 
 const kindLabel = (k: ActivityKind) => KINDS.find(x => x.value === k)?.label ?? "Playing";
-const isHttp = (v: string) => /^https?:\/\//i.test(v.trim());
 
 function fileToBase64(file: File) {
     return new Promise<string>((resolve, reject) => {
@@ -42,9 +41,34 @@ function fileToBase64(file: File) {
     });
 }
 
+type PicState = { url?: string; state: "none" | "loading" | "ok" | "broken"; };
+
+/** Resolves a picture link or asset key the way Discord shows it; "broken" when the picture is gone. */
+function usePicture(appId: string, image: string): PicState {
+    const [pic, setPic] = useState<PicState>({ state: image.trim() ? "loading" : "none" });
+    useEffect(() => {
+        if (!image.trim()) { setPic({ state: "none" }); return; }
+        let alive = true;
+        setPic(p => ({ ...p, state: "loading" }));
+        const t = setTimeout(() => {
+            void pictureUrl(appId, image).then(url => {
+                if (!alive) return;
+                if (!url) return setPic({ state: "broken" });
+                const img = new Image();
+                img.onload = () => alive && setPic({ url, state: "ok" });
+                img.onerror = () => alive && setPic({ state: "broken" });
+                img.src = url;
+            });
+        }, 400);
+        return () => { alive = false; clearTimeout(t); };
+    }, [appId, image]);
+    return pic;
+}
+
 /** Link field with an upload button: a picked picture is uploaded and its link filled in. */
-function PictureField({ label, value, onChange }: { label: string; value: string; onChange(v: string): void; }) {
+function PictureField({ label, value, appId, onChange }: { label: string; value: string; appId: string; onChange(v: string): void; }) {
     const [busy, setBusy] = useState(false);
+    const pic = usePicture(appId, value);
     const pick = async () => {
         const file = await chooseFile("image/*");
         if (!file) return;
@@ -58,9 +82,9 @@ function PictureField({ label, value, onChange }: { label: string; value: string
         finally { setBusy(false); }
     };
     return (
-        <Field label={label}>
+        <Field label={label} hint={pic.state === "broken" ? "This picture can't be loaded – it may be deleted. Upload it again." : undefined}>
             <div className={cl("picture")}>
-                <Avatar src={isHttp(value) ? value.trim() : undefined} fallback={ICONS.image} size={36} square />
+                <Avatar src={pic.url} fallback={ICONS.image} size={36} square />
                 <TextField value={value} placeholder="Link or asset key" onChange={onChange} />
                 <Button small variant="gray" disabled={busy} onClick={() => void pick()}>{busy ? "…" : "Upload"}</Button>
             </div>
@@ -94,11 +118,11 @@ function Editor({ preset, tab }: { preset: Preset; tab: Tab; }) {
 
     if (tab === "pictures") return (
         <div className={cl("form")}>
-            <PictureField label="Large picture" value={preset.largeImage} onChange={v => set({ largeImage: v })} />
+            <PictureField label="Large picture" value={preset.largeImage} appId={preset.appId} onChange={v => set({ largeImage: v })} />
             <Field label="Large picture text">{text("largeText", "Shown when hovering")}</Field>
-            <PictureField label="Small picture" value={preset.smallImage} onChange={v => set({ smallImage: v })} />
+            <PictureField label="Small picture" value={preset.smallImage} appId={preset.appId} onChange={v => set({ smallImage: v })} />
             <Field label="Small picture text">{text("smallText", "Shown when hovering")}</Field>
-            <p className={cl("hint")}>A link to a picture, or an asset key of your own Discord application. Uploads go to Litterbox (72 h, Catbox while Litterbox is down) – only the picture.</p>
+            <p className={cl("hint")}>A link to a picture, or an asset key of your own Discord application. Uploads go to Catbox and stay online – only the picture is sent.</p>
         </div>
     );
 
@@ -146,8 +170,8 @@ const HEADS: Record<ActivityKind, string> = { 0: "Playing", 1: "Live on", 2: "Li
 function Preview({ preset, live }: { preset: Preset; live: boolean; }) {
     const now = useNow();
     const name = preset.name.trim() || "Unnamed";
-    const large = isHttp(preset.largeImage) ? preset.largeImage.trim() : "";
-    const small = isHttp(preset.smallImage) ? preset.smallImage.trim() : "";
+    const large = usePicture(preset.appId, preset.largeImage).url;
+    const small = usePicture(preset.appId, preset.smallImage).url;
     const localTime = (v: string) => { const t = new Date(v).getTime(); return Number.isFinite(t) ? t : undefined; };
 
     let start: number | undefined, end: number | undefined;
@@ -201,6 +225,10 @@ function Preview({ preset, live }: { preset: Preset; live: boolean; }) {
     );
 }
 
+function ChipPicture({ preset }: { preset: Preset; }) {
+    return <Avatar src={usePicture(preset.appId, preset.largeImage).url} fallback={SPARK} size={20} square />;
+}
+
 function Window({ close }: { close(): void; }) {
     const s = settings.use(["show", "activeId", "presets"]);
     useListener(listeners);
@@ -244,7 +272,7 @@ function Window({ close }: { close(): void; }) {
                     <div className={cl("chips")}>
                         {presets.map(p => (
                             <button key={p.id} type="button" className={cl("chip", p.id === editing?.id && "chip-on")} onClick={() => setEditId(p.id)}>
-                                <Avatar src={isHttp(p.largeImage) ? p.largeImage.trim() : undefined} fallback={SPARK} size={20} square />
+                                <ChipPicture preset={p} />
                                 <span>{p.name || "Unnamed"}</span>
                                 {p.id === s.activeId && <Badge color={live ? "green" : "gray"} solid={live}>{live ? "LIVE" : "USED"}</Badge>}
                             </button>

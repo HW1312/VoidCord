@@ -139,6 +139,17 @@ async function assetId(appId: string, image: string): Promise<string | undefined
     return id || undefined;
 }
 
+/**
+ * The link Discord itself shows a picture from: outside links through its media proxy, asset keys from the app's
+ * CDN. Discord's own hosts are always allowed in the client, any outside host may be blocked.
+ */
+export async function pictureUrl(appIdInput: string, image: string): Promise<string | undefined> {
+    const appId = isAppId(appIdInput.trim()) ? appIdInput.trim() : DEFAULT_APP_ID;
+    const id = image.trim() && await assetId(appId, image.trim()).catch(() => undefined);
+    if (!id) return undefined;
+    return id.startsWith("mp:") ? `https://media.discordapp.net/${id.slice(3)}` : `https://cdn.discordapp.com/app-assets/${appId}/${id}.png`;
+}
+
 const localTime = (v: string) => { const t = new Date(v).getTime(); return Number.isFinite(t) ? t : undefined; };
 
 export async function buildActivity(p: Preset, since: number) {
