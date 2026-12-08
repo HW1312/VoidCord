@@ -140,14 +140,25 @@ async function assetId(appId: string, image: string): Promise<string | undefined
 }
 
 /**
- * The link Discord itself shows a picture from: outside links through its media proxy, asset keys from the app's
- * CDN. Discord's own hosts are always allowed in the client, any outside host may be blocked.
+ * Links to try for showing a picture in the editor, best first: the one Discord builds itself (getAssetImage – its
+ * media proxy for outside links, with the right parameters for WebP/GIF, or the app's CDN for asset keys), then the
+ * plain link. The plain link only loads from hosts Vencord allows, e.g. Catbox.
  */
-export async function pictureUrl(appIdInput: string, image: string): Promise<string | undefined> {
+export async function pictureUrls(appIdInput: string, image: string): Promise<string[]> {
     const appId = isAppId(appIdInput.trim()) ? appIdInput.trim() : DEFAULT_APP_ID;
-    const id = image.trim() && await assetId(appId, image.trim()).catch(() => undefined);
-    if (!id) return undefined;
-    return id.startsWith("mp:") ? `https://media.discordapp.net/${id.slice(3)}` : `https://cdn.discordapp.com/app-assets/${appId}/${id}.png`;
+    const value = image.trim();
+    if (!value) return [];
+    const urls: string[] = [];
+    const id = await assetId(appId, value).catch(() => undefined);
+    if (id) {
+        try {
+            const url = ApplicationAssetUtils.getAssetImage(appId, id, 160);
+            if (url) urls.push(url);
+        } catch { /* Fall back to building it ourselves. */ }
+        urls.push(id.startsWith("mp:") ? `https://media.discordapp.net/${id.slice(3)}` : `https://cdn.discordapp.com/app-assets/${appId}/${id}.png`);
+    }
+    if (/^https:\/\/\S+$/i.test(value)) urls.push(value);
+    return [...new Set(urls)];
 }
 
 const localTime = (v: string) => { const t = new Date(v).getTime(); return Number.isFinite(t) ? t : undefined; };

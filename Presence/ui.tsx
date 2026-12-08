@@ -12,7 +12,7 @@ import { findComponentByCodeLazy } from "@webpack";
 import { showToast, useEffect, useState } from "@webpack/common";
 
 import { Avatar, Badge, Button, confirm, Field, Icon, ICONS, Note, openWindow, Section, Segmented, Select, Sheet, strokeIcon, TextField, ToggleRow, useListener } from "../_ui";
-import { ActivityKind, activePreset, DEFAULT_APP_ID, getPresets, getSince, pictureUrl, isLive, KINDS, listeners, liveError, Native, newPreset, Preset, savePresets, settings, TimestampMode, updatePreset } from "./index";
+import { ActivityKind, activePreset, DEFAULT_APP_ID, getPresets, getSince, pictureUrls, isLive, KINDS, listeners, liveError, Native, newPreset, Preset, savePresets, settings, TimestampMode, updatePreset } from "./index";
 
 const cl = classNameFactory("vc-presence-");
 const HeaderBarIcon = findComponentByCodeLazy(".HEADER_BAR_BADGE_BOTTOM,", 'position:"bottom"');
@@ -51,13 +51,18 @@ function usePicture(appId: string, image: string): PicState {
         let alive = true;
         setPic(p => ({ ...p, state: "loading" }));
         const t = setTimeout(() => {
-            void pictureUrl(appId, image).then(url => {
-                if (!alive) return;
-                if (!url) return setPic({ state: "broken" });
-                const img = new Image();
-                img.onload = () => alive && setPic({ url, state: "ok" });
-                img.onerror = () => alive && setPic({ state: "broken" });
-                img.src = url;
+            void pictureUrls(appId, image).then(async urls => {
+                for (const url of urls) {
+                    const ok = await new Promise<boolean>(resolve => {
+                        const img = new Image();
+                        img.onload = () => resolve(true);
+                        img.onerror = () => resolve(false);
+                        img.src = url;
+                    });
+                    if (!alive) return;
+                    if (ok) return setPic({ url, state: "ok" });
+                }
+                if (alive) setPic({ state: "broken" });
             });
         }, 400);
         return () => { alive = false; clearTimeout(t); };
