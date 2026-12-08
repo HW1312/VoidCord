@@ -211,6 +211,9 @@ export function schedule(delay = 400) {
     timer = setTimeout(() => void apply(), delay);
 }
 
+/** When the activity was turned on – the start of the "Since turned on" timer. */
+export const getSince = () => enabledAt;
+
 export const isLive = () => running && settings.store.show && !!activePreset() && !liveError;
 
 export default definePlugin({

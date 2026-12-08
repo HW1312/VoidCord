@@ -9,10 +9,10 @@ import { classNameFactory } from "@api/Styles";
 import ErrorBoundary from "@components/ErrorBoundary";
 import { chooseFile } from "@utils/web";
 import { findComponentByCodeLazy } from "@webpack";
-import { showToast, useState } from "@webpack/common";
+import { showToast, useEffect, useState } from "@webpack/common";
 
 import { Avatar, Badge, Button, confirm, Field, Icon, ICONS, Note, openWindow, Section, Segmented, Select, Sheet, strokeIcon, TextField, ToggleRow, useListener } from "../_ui";
-import { ActivityKind, activePreset, DEFAULT_APP_ID, getPresets, isLive, KINDS, listeners, liveError, Native, newPreset, Preset, savePresets, settings, TimestampMode, updatePreset } from "./index";
+import { ActivityKind, activePreset, DEFAULT_APP_ID, getPresets, getSince, isLive, KINDS, listeners, liveError, Native, newPreset, Preset, savePresets, settings, TimestampMode, updatePreset } from "./index";
 
 const cl = classNameFactory("vc-presence-");
 const HeaderBarIcon = findComponentByCodeLazy(".HEADER_BAR_BADGE_BOTTOM,", 'position:"bottom"');
@@ -122,6 +122,85 @@ function Editor({ preset, tab }: { preset: Preset; tab: Tab; }) {
     );
 }
 
+// ---------------------------------------------------------------- Preview
+
+function useNow() {
+    const [now, setNow] = useState(Date.now());
+    useEffect(() => {
+        const id = setInterval(() => setNow(Date.now()), 1000);
+        return () => clearInterval(id);
+    }, []);
+    return now;
+}
+
+const clock = (ms: number) => {
+    const t = Math.max(0, Math.floor(ms / 1000));
+    const h = Math.floor(t / 3600), m = Math.floor(t / 60) % 60, sec = t % 60;
+    const pad = (n: number) => String(n).padStart(2, "0");
+    return h ? `${h}:${pad(m)}:${pad(sec)}` : `${pad(m)}:${pad(sec)}`;
+};
+
+const HEADS: Record<ActivityKind, string> = { 0: "Playing", 1: "Live on", 2: "Listening to", 3: "Watching", 5: "Competing in" };
+
+/** Discord's activity card as others see it on your profile, rebuilt from the preset. */
+function Preview({ preset, live }: { preset: Preset; live: boolean; }) {
+    const now = useNow();
+    const name = preset.name.trim() || "Unnamed";
+    const large = isHttp(preset.largeImage) ? preset.largeImage.trim() : "";
+    const small = isHttp(preset.smallImage) ? preset.smallImage.trim() : "";
+    const localTime = (v: string) => { const t = new Date(v).getTime(); return Number.isFinite(t) ? t : undefined; };
+
+    let start: number | undefined, end: number | undefined;
+    if (preset.timestamps === "on") start = live ? getSince() : now;
+    else if (preset.timestamps === "day") start = new Date(now).setHours(0, 0, 0, 0);
+    else if (preset.timestamps === "custom") { start = localTime(preset.start); end = localTime(preset.end); }
+
+    const size = Number(preset.partySize), max = Number(preset.partyMax);
+    const party = size > 0 && max >= size ? ` (${Math.floor(size)} of ${Math.floor(max)})` : "";
+    const buttons = [preset.button1, preset.button2].map(b => b.trim()).filter(Boolean).slice(0, 2);
+    const streamUrl = preset.kind === "1" && /twitch\.tv|youtu/i.test(preset.url);
+    const showBar = !!(start && end && end > start);
+
+    return (
+        <aside className={cl("preview")}>
+            <span className={cl("preview-label")}>Preview</span>
+            <div className={cl("card")}>
+                <div className={cl("card-head")}>
+                    {preset.kind === "1" ? `Live on ${/youtu/i.test(preset.url) ? "YouTube" : "Twitch"}` : `${HEADS[preset.kind]} ${preset.kind === "0" || preset.kind === "5" ? "" : name}`.trim()}
+                </div>
+                <div className={cl("card-body")}>
+                    <div className={cl("card-art")}>
+                        {large
+                            ? <img src={large} alt="" draggable={false} />
+                            : <span className={cl("card-art-empty")}><Icon path={ICONS.image} size={28} /></span>}
+                        {small && <img className={cl("card-small")} src={small} alt="" draggable={false} />}
+                    </div>
+                    <div className={cl("card-text")}>
+                        <span className={cl("card-name")}>{name}</span>
+                        {preset.details.trim() && <span>{preset.details.trim()}</span>}
+                        {(preset.state.trim() || party) && <span>{preset.state.trim()}{party}</span>}
+                        {start && !showBar && <span className={cl("card-time")}>{end ? `${clock(end - now)} left` : `${clock(now - start)} elapsed`}</span>}
+                        {!start && end && <span className={cl("card-time")}>{clock(end - now)} left</span>}
+                    </div>
+                </div>
+                {showBar && (
+                    <div className={cl("card-bar")}>
+                        <div className={cl("card-track")}><div className={cl("card-fill")} style={{ width: `${Math.min(100, Math.max(0, (now - start!) / (end! - start!) * 100))}%` }} /></div>
+                        <div className={cl("card-times")}><span>{clock(Math.min(now, end!) - start!)}</span><span>{clock(end! - start!)}</span></div>
+                    </div>
+                )}
+                {(buttons.length > 0 || streamUrl) && (
+                    <div className={cl("card-buttons")}>
+                        {streamUrl && <span className={cl("card-button")}>Watch</span>}
+                        {buttons.map((b, i) => <span key={i} className={cl("card-button")}>{b}</span>)}
+                    </div>
+                )}
+            </div>
+            <span className={cl("preview-note")}>{live ? "This is what others see right now." : "Not live – click \u201cUse this preset\u201d and turn it on."}</span>
+        </aside>
+    );
+}
+
 function Window({ close }: { close(): void; }) {
     const s = settings.use(["show", "activeId", "presets"]);
     useListener(listeners);
@@ -158,7 +237,7 @@ function Window({ close }: { close(): void; }) {
     return (
         <Sheet
             onClose={close}
-            height="min(600px, 85vh)"
+            height="min(620px, 85vh)"
             header={{ ...HEADER, subtitle, live, actions: <Button small variant={s.show ? "tinted" : "gray"} color={s.show ? "green" : "gray"} onClick={() => { settings.store.show = !s.show; }}>{s.show ? "On" : "Off"}</Button> }}
             top={
                 <div className={cl("top")}>
@@ -184,13 +263,18 @@ function Window({ close }: { close(): void; }) {
                 </div>
             )}
         >
-            {editing && <Editor key={editing.id} preset={editing} tab={tab} />}
+            {editing && (
+                <div className={cl("split")}>
+                    <Editor key={editing.id} preset={editing} tab={tab} />
+                    <Preview preset={editing} live={live && isActive} />
+                </div>
+            )}
         </Sheet>
     );
 }
 
 export function openPresenceWindow() {
-    openWindow(close => <Window close={close} />, { size: "medium" });
+    openWindow(close => <Window close={close} />, { size: "large" });
 }
 
 // ---------------------------------------------------------------- Settings
