@@ -10,7 +10,7 @@ import { definePluginSettings } from "@api/Settings";
 import definePlugin, { OptionType, PluginNative } from "@utils/types";
 import { ChannelStore, Menu, RunningGameStore, VoiceStateStore } from "@webpack/common";
 
-import { titleBarSlot } from "../_ui";
+import { titleBarPatch, titleBarSlot } from "../_ui";
 import { processInput, setEngineActive } from "./engine";
 import { addReminder, findBookmark, getQuickPicks, startReminders, stopReminders } from "./reminders";
 import { closeAudio } from "./sounds";
@@ -169,15 +169,7 @@ const plugin = definePlugin({
     settings,
 
     patches: [
-        {
-            // Title bar on the left (next to back/forward & inbox): append the button at the end.
-            // Order of plugin icons = plugin load order (alphabetical by folder).
-            find: '?"BACK_FORWARD_NAVIGATION":',
-            replacement: {
-                match: /(leading:.{0,2500}?)\]\}\),title:/,
-                replace: "$1,$self.renderTitleBarButton()]}),title:"
-            }
-        }
+        titleBarPatch()
     ],
 
     renderTitleBarButton: titleBarSlot("Radar", renderTitleBarButton),

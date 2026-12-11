@@ -9,7 +9,7 @@
 import { definePluginSettings } from "@api/Settings";
 import definePlugin, { OptionType } from "@utils/types";
 
-import { titleBarSlot } from "../_ui";
+import { titleBarPatch, titleBarSlot } from "../_ui";
 import { renderTitleBarButton, SettingsPanel } from "./ui";
 
 export interface HistoryEntry {
@@ -101,14 +101,7 @@ export default definePlugin({
     settings,
 
     patches: [
-        {
-            // Title bar on the left (next to Back/Forward & Inbox): append the button at the end
-            find: '?"BACK_FORWARD_NAVIGATION":',
-            replacement: {
-                match: /(leading:.{0,2500}?)\]\}\),title:/,
-                replace: "$1,$self.renderTitleBarButton()]}),title:"
-            }
-        }
+        titleBarPatch()
     ],
 
     renderTitleBarButton: titleBarSlot("FakeRobux", renderTitleBarButton)

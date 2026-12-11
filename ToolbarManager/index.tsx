@@ -8,7 +8,7 @@ import { definePluginSettings } from "@api/Settings";
 import definePlugin, { OptionType } from "@utils/types";
 import { showToast } from "@webpack/common";
 
-import { titleBarSlot } from "../_ui";
+import { titleBarPatch, titleBarSlot } from "../_ui";
 import { hitTest, startDom, stopDom } from "./dom";
 import { flush, loadData, logger, runtime } from "./store";
 import { ChatDockButton, ChatDockIcon, openItemMenu, openManagerModal, renderTitleBarButton, SettingsPanel } from "./ui";
@@ -62,14 +62,7 @@ export default definePlugin({
     settings,
 
     patches: [
-        {
-            // Title bar on the left (next to Back/Forward & Inbox): append our own ⋯ button at the end (like FakeMute)
-            find: '?"BACK_FORWARD_NAVIGATION":',
-            replacement: {
-                match: /(leading:.{0,2500}?)\]\}\),title:/,
-                replace: "$1,$self.renderTitleBarButton()]}),title:"
-            }
-        }
+        titleBarPatch()
     ],
 
     renderTitleBarButton: titleBarSlot("ToolbarManager", renderTitleBarButton),

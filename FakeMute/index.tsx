@@ -11,7 +11,7 @@ import definePlugin, { OptionType } from "@utils/types";
 import { findByPropsLazy, findStoreLazy } from "@webpack";
 import { MediaEngineStore, SelectedChannelStore, UserStore } from "@webpack/common";
 
-import { titleBarSlot } from "../_ui";
+import { titleBarPatch, titleBarSlot } from "../_ui";
 import { clearDetections, onSpeaking, onVoiceStates, useFakeFlags } from "./detect";
 import { renderTitleBarButton, SettingsPanel } from "./ui";
 
@@ -164,15 +164,7 @@ const plugin = definePlugin({
     settings,
 
     patches: [
-        {
-            // Title bar on the left (next to Back/Forward & Inbox): append the button at the end.
-            // Order of plugin icons = plugin load order (alphabetical by folder).
-            find: '?"BACK_FORWARD_NAVIGATION":',
-            replacement: {
-                match: /(leading:.{0,2500}?)\]\}\),title:/,
-                replace: "$1,$self.renderTitleBarButton()]}),title:"
-            }
-        },
+        titleBarPatch(),
         {
             // Voice user icons (channel list etc.): blue mute/deafen icon for users detected as faking it
             // (2026-11: Discord dropped location:"VoiceUserIcons"; the mute / deafen icons are now built in an inner

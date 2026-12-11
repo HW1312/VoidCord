@@ -21,7 +21,7 @@ import { findByCodeLazy, findComponentByCodeLazy, findStoreLazy } from "@webpack
 import { ChannelStore, FluxDispatcher, GuildChannelStore, NavigationRouter, RestAPI, Tooltip, useState, useStateFromStores } from "@webpack/common";
 import type { ReactNode } from "react";
 
-import { AppIcon, Button, Empty, Icon, ICONS, notify as showNotification, NotifyKind, openWindow, Progress, RoundButton, Row as UiRow, Section, Segmented, Sheet, State as StateLabel, Stats, strokeIcon, titleBarSlot, Toggle, ToggleRow, UiColor, useListener } from "../_ui";
+import { AppIcon, Button, Empty, Icon, ICONS, notify as showNotification, NotifyKind, openWindow, Progress, RoundButton, Row as UiRow, Section, Segmented, Sheet, State as StateLabel, Stats, strokeIcon, titleBarPatch, titleBarSlot, Toggle, ToggleRow, UiColor, useListener } from "../_ui";
 
 const cl = classNameFactory("vc-autoquest-");
 const logger = new Logger("AutoQuest");
@@ -925,14 +925,7 @@ export default definePlugin({
     settings,
 
     patches: [
-        {
-            // Left side of the title bar, next to the other plugin icons
-            find: '?"BACK_FORWARD_NAVIGATION":',
-            replacement: {
-                match: /(leading:.{0,2500}?)\]\}\),title:/,
-                replace: "$1,$self.renderTitleBarButton()]}),title:"
-            }
-        }
+        titleBarPatch()
     ],
 
     renderTitleBarButton: titleBarSlot("AutoQuest", renderTitleBarButton),

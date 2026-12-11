@@ -11,7 +11,7 @@ import { Logger } from "@utils/Logger";
 import definePlugin, { OptionType } from "@utils/types";
 import { ChannelStore, Menu, showToast } from "@webpack/common";
 
-import { Icon, titleBarSlot } from "../_ui";
+import { Icon, titleBarPatch, titleBarSlot } from "../_ui";
 import { emitChannelEvent } from "./messages";
 import { activate, mountFallbackRoot, renderTitleBarButton, setDragInfo, SettingsPanel, SPLIT_PATH, unmountAll } from "./ui";
 
@@ -248,15 +248,7 @@ const plugin = definePlugin({
     settings,
 
     patches: [
-        {
-            // Left side of the title bar (next to back/forward & inbox): append the button at the end.
-            // Order of plugin icons = load order of the plugins (alphabetical by folder).
-            find: '?"BACK_FORWARD_NAVIGATION":',
-            replacement: {
-                match: /(leading:.{0,2500}?)\]\}\),title:/,
-                replace: "$1,$self.renderTitleBarButton()]}),title:"
-            }
-        }
+        titleBarPatch()
     ],
 
     renderTitleBarButton: titleBarSlot("SplitView", renderTitleBarButton),

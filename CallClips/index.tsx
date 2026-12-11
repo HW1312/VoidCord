@@ -12,7 +12,7 @@ import { Logger } from "@utils/Logger";
 import definePlugin, { OptionType, PluginNative } from "@utils/types";
 import { SelectedChannelStore, UserStore } from "@webpack/common";
 
-import { titleBarSlot } from "../_ui";
+import { titleBarPatch, titleBarSlot } from "../_ui";
 import { makeClip } from "./clips";
 import { MicMode, onSpeaking, start, state, stop as stopRecorder } from "./recorder";
 import { renderPanelButton, renderTitleBarButton, SettingsPanel } from "./ui";
@@ -115,14 +115,7 @@ export default definePlugin({
     settings,
 
     patches: [
-        {
-            // Left side of the title bar, like the other VoidCord plugins
-            find: '?"BACK_FORWARD_NAVIGATION":',
-            replacement: {
-                match: /(leading:.{0,2500}?)\]\}\),title:/,
-                replace: "$1,$self.renderTitleBarButton()]}),title:"
-            }
-        },
+        titleBarPatch(),
         {
             // Voice panel at the bottom left: before noise suppression and disconnect
             find: '"krisp-popout"',

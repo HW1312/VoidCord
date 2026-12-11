@@ -8,7 +8,7 @@
 import { definePluginSettings } from "@api/Settings";
 import definePlugin, { OptionType } from "@utils/types";
 
-import { titleBarSlot } from "../_ui";
+import { titleBarPatch, titleBarSlot } from "../_ui";
 import { cancelBackfill, loadAllTime } from "./backfill";
 import { onMessageCreate, startTracking, stopTracking } from "./tracker";
 import { openWrappedModal, renderTitleBarButton, SettingsPanel } from "./ui";
@@ -63,14 +63,7 @@ export default definePlugin({
     settings,
 
     patches: [
-        {
-            // Left side of the title bar (next to Back/Forward & Inbox): append the button at the end
-            find: '?"BACK_FORWARD_NAVIGATION":',
-            replacement: {
-                match: /(leading:.{0,2500}?)\]\}\),title:/,
-                replace: "$1,$self.renderTitleBarButton()]}),title:"
-            }
-        }
+        titleBarPatch()
     ],
 
     renderTitleBarButton: titleBarSlot("Wrapped", renderTitleBarButton),

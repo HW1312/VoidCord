@@ -16,7 +16,7 @@ import definePlugin from "@utils/types";
 import { Message, User } from "@vencord/discord-types";
 import { ChannelStore, FluxDispatcher, Menu, SelectedChannelStore, UserStore } from "@webpack/common";
 
-import { notify, titleBarSlot } from "../_ui";
+import { notify, titleBarPatch, titleBarSlot } from "../_ui";
 import { loadedMessageHooks } from "../ChatPopout/messages";
 import { sendFilesOverrides } from "../ChatPopout/upload";
 import { About } from "./about";
@@ -66,14 +66,7 @@ export default definePlugin({
     dependencies: ["ServerListAPI", "ChatPopout"],
 
     patches: [
-        {
-            // Left side of the title bar (next to Back / Forward) – same spot as FriendDock, each appends its button
-            find: '?"BACK_FORWARD_NAVIGATION":',
-            replacement: {
-                match: /(leading:.{0,2500}?)\]\}\),title:/,
-                replace: "$1,$self.renderTitleBarButton()]}),title:"
-            }
-        },
+        titleBarPatch(),
         {
             // Discord's "should this message notify" check – rooms ping through SecretChat instead (decrypted text)
             find: ".SUPPRESS_NOTIFICATIONS))return!1",

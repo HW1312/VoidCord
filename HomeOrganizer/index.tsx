@@ -9,7 +9,7 @@ import { definePluginSettings } from "@api/Settings";
 import definePlugin, { OptionType } from "@utils/types";
 import { Menu, RelationshipStore } from "@webpack/common";
 
-import { titleBarSlot } from "../_ui";
+import { titleBarPatch, titleBarSlot } from "../_ui";
 import { isProtectedId, toggleProtected } from "./data";
 import { startDividerFix, stopDividerFix } from "./divider";
 import { cancelAll } from "./queue";
@@ -102,14 +102,7 @@ export default definePlugin({
     settings,
 
     patches: [
-        {
-            // Title bar, left side (next to back/forward & inbox): append button at the end - same pattern as FakeMute/Radar
-            find: '?"BACK_FORWARD_NAVIGATION":',
-            replacement: {
-                match: /(leading:.{0,2500}?)\]\}\),title:/,
-                replace: "$1,$self.renderTitleBarButton()]}),title:"
-            }
-        }
+        titleBarPatch()
     ],
 
     renderTitleBarButton: titleBarSlot("HomeOrganizer", renderTitleBarButton),

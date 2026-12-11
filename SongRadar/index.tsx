@@ -12,7 +12,7 @@ import definePlugin, { OptionType } from "@utils/types";
 import type { Message } from "@vencord/discord-types";
 import { Menu } from "@webpack/common";
 
-import { titleBarSlot } from "../_ui";
+import { titleBarPatch, titleBarSlot } from "../_ui";
 import { cancel, recognizeMedia, Song } from "./radar";
 import { openRadarWindow, RadarMenuIcon, renderTitleBarButton, SettingsPanel } from "./ui";
 
@@ -79,14 +79,7 @@ export default definePlugin({
     settings,
 
     patches: [
-        {
-            // Left side of the title bar, like the other VoidCord plugins
-            find: '?"BACK_FORWARD_NAVIGATION":',
-            replacement: {
-                match: /(leading:.{0,2500}?)\]\}\),title:/,
-                replace: "$1,$self.renderTitleBarButton()]}),title:"
-            }
-        }
+        titleBarPatch()
     ],
 
     renderTitleBarButton: titleBarSlot("SongRadar", renderTitleBarButton),

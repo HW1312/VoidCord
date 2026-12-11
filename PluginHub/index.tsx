@@ -12,7 +12,7 @@ import { Logger } from "@utils/Logger";
 import definePlugin, { OptionType, Plugin, PluginNative } from "@utils/types";
 import { showToast } from "@webpack/common";
 
-import { notify, titleBarSlot } from "../_ui";
+import { notify, titleBarPatch, titleBarSlot } from "../_ui";
 import added from "./added.json";
 import { hubThemes } from "./themes";
 import { openHubModal, renderTitleBarButton, SettingsPanel } from "./ui";
@@ -197,15 +197,7 @@ export default definePlugin({
     settings,
 
     patches: [
-        {
-            // Left side of the title bar (next to Back/Forward & Inbox): append the button at the end.
-            // Order of plugin icons = plugin load order (alphabetical by folder).
-            find: '?"BACK_FORWARD_NAVIGATION":',
-            replacement: {
-                match: /(leading:.{0,2500}?)\]\}\),title:/,
-                replace: "$1,$self.renderTitleBarButton()]}),title:"
-            }
-        }
+        titleBarPatch()
     ],
 
     renderTitleBarButton: titleBarSlot("PluginHub", renderTitleBarButton),

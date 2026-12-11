@@ -1030,4 +1030,4 @@ export function useListener(listeners: Set<() => void>) {
 
 // ---------------------------------------------------------------- Title bar (arrangeable icons)
 
-export { startArranging, titleBarSlot } from "./titlebar";
+export { startArranging, titleBarPatch, titleBarSlot } from "./titlebar";

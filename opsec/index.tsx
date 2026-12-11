@@ -14,7 +14,7 @@ import definePlugin, { OptionType, PluginSettingBooleanDef } from "@utils/types"
 import { CloudUpload } from "@vencord/discord-types";
 import { FluxDispatcher } from "@webpack/common";
 
-import { titleBarSlot } from "../_ui";
+import { titleBarPatch, titleBarSlot } from "../_ui";
 import { setBlocklistEnabled } from "./blocklist";
 import { askEdit, editImage, isEditableImage } from "./editor";
 import { analyzeUrl, BLOCKLIST_ATTR, buildDangerCss, cleanText, cleanUrl, isBlocklisted, isOfficialHost, LinkAnalysis } from "./links";
@@ -402,15 +402,7 @@ const plugin = definePlugin({
     settings,
 
     patches: [
-        {
-            // Left side of the title bar (next to Back/Forward & Inbox): append the button at the end.
-            // Order of plugin icons = plugin load order (alphabetical by folder).
-            find: '?"BACK_FORWARD_NAVIGATION":',
-            replacement: {
-                match: /(leading:.{0,2500}?)\]\}\),title:/,
-                replace: "$1,$self.renderTitleBarButton()]}),title:"
-            }
-        },
+        titleBarPatch(),
         {
             // Don't send "… is typing" to others
             find: '.dispatch({type:"TYPING_START_LOCAL"',

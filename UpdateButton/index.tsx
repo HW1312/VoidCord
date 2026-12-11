@@ -148,11 +148,11 @@ function notesToShow(ready: boolean): Release | null {
  * when the git history was rewritten and the installed commit has no common ancestor with the new one.
  */
 async function updateDirectly(): Promise<boolean> {
-    const res = await VencordNative.updater.update();
+    const res = await VencordNative.updater.fetchUpdate();
     if (!res.ok) throw res.error;
     if (!res.value) return false;
 
-    const built = await VencordNative.updater.rebuild();
+    const built = await VencordNative.updater.applyUpdate();
     if (!built.ok) throw built.error;
     if (!built.value) throw new Error("The update could not be installed");
     return true;

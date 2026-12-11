@@ -16,7 +16,7 @@ import {
     SelectedChannelStore, showToast, UserStore, VoiceStateStore
 } from "@webpack/common";
 
-import { titleBarSlot } from "../_ui";
+import { titleBarPatch, titleBarSlot } from "../_ui";
 import { renderTitleBarButton, SettingsPanel } from "./ui";
 
 export const logger = new Logger("FriendDock");
@@ -400,15 +400,7 @@ export default definePlugin({
     settings,
 
     patches: [
-        {
-            // Left side of the title bar (next to Back/Forward & Inbox): append the button at the end.
-            // Other plugins patch the same spot - each appends its own button, order = plugin load order.
-            find: '?"BACK_FORWARD_NAVIGATION":',
-            replacement: {
-                match: /(leading:.{0,2500}?)\]\}\),title:/,
-                replace: "$1,$self.renderTitleBarButton()]}),title:"
-            }
-        }
+        titleBarPatch()
     ],
 
     renderTitleBarButton: titleBarSlot("FriendDock", renderTitleBarButton),

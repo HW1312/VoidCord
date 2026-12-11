@@ -1,6 +1,10 @@
 /*
  * _ui – Title bar of all VoidCord plugins: every plugin's icon sits in a slot with a fixed id, so the user can
- * arrange them by drag & drop (right-click an icon or the back / forward arrows → "Arrange icons" → drag → Save).
+ * arrange them by drag & drop (right-click an icon → "Arrange icons" → drag → Save).
+ *
+ * The icons sit at the start of the RIGHT part of the title bar, before Discord's own buttons (inbox, help …). Until
+ * 2026-12 they were at the end of the left part; Discord's tabs now fill the left part and pushed the icons and
+ * Discord's buttons out of the window. Every plugin uses titleBarPatch() for that.
  * Empty spots of the title bar don't work: they drag the window, Windows shows its own menu there.
  * Works with ToolbarManager on or off: the order is set with CSS `order` on the slots, which wins over its own.
  *
@@ -26,6 +30,20 @@ const ATTR = "data-vc-tb";
 const STORE_KEY = "VoidCord_titleBar";
 /** Saved slots come first (in this order), new ones after them */
 const ORDER_BASE = 1000;
+
+/**
+ * The patch that puts a plugin's `renderTitleBarButton()` into the title bar. A fresh object per call: Vencord
+ * writes the plugin's name into each patch object, a shared one would end up with the last plugin's name.
+ */
+export function titleBarPatch() {
+    return {
+        find: '?"BACK_FORWARD_NAVIGATION":',
+        replacement: {
+            match: /trailing:\(0,\i\.jsxs\)\([^,{]{1,120},\{children:\[/,
+            replace: "$&$self.renderTitleBarButton(),"
+        }
+    };
+}
 
 let order: string[] = [];
 /** Slots the user hid */
@@ -65,6 +83,8 @@ function applyOrder() {
     const list = draft ?? order;
     styleEl.textContent = [
         `[${ATTR}] { order: ${ORDER_BASE + 500} !important; }`,
+        // Discord's own buttons in the same part (inbox, help, Vencord's toolbox …) stay right of the icons
+        `:has(> [${ATTR}]) > :not([${ATTR}]) { order: ${ORDER_BASE * 10}; }`,
         ...list.map((id, i) => `[${ATTR}="${CSS.escape(id)}"] { order: ${ORDER_BASE + i} !important; }`),
         ...hidden.map(id => `[${ATTR}="${CSS.escape(id)}"] { display: none !important; }`)
     ].join("\n");
@@ -100,7 +120,7 @@ const slots = () => Array.from(document.querySelectorAll<HTMLElement>(`[${ATTR}]
 /** Slots on screen (not hidden) – the ones that can be arranged */
 const visibleSlots = () => slots().filter(s => !hidden.includes(s.getAttribute(ATTR)!));
 
-/** The container all slots sit in (the left part of the title bar) */
+/** The container all slots sit in (the right part of the title bar) */
 const leadingContainer = () => slots()[0]?.parentElement ?? null;
 
 /** The whole title bar: the first ancestor about as wide as the window */
@@ -118,7 +138,8 @@ let titleWidth = 0;
 function findTitle(bar: HTMLElement, leading: HTMLElement) {
     const mid = window.innerWidth / 2;
     const centered = Array.from(bar.querySelectorAll<HTMLElement>("*")).filter(el => {
-        if (el.contains(leading) || leading.contains(el) || el.querySelector("button") || !el.textContent?.trim()) return false;
+        if (el.contains(leading) || leading.contains(el) || el.querySelector("button,[role=tab]") || el.closest("button,[role=tab],[role=tablist]")
+            || !el.textContent?.trim()) return false;
         const r = el.getBoundingClientRect();
         return r.width > 0 && r.left < mid && r.right > mid && r.width < window.innerWidth * 0.6;
     });
@@ -136,11 +157,15 @@ function checkSqueeze() {
 
     const hidden = title.hasAttribute("data-vc-tb-squeezed");
     if (!hidden) titleWidth = title.getBoundingClientRect().width;
-    let right = leading.getBoundingClientRect().left;
-    for (const c of Array.from(leading.children)) right = Math.max(right, c.getBoundingClientRect().right);
-    // The title is centered – compare with where it starts (also while hidden, from its last width)
-    const titleLeft = bar.getBoundingClientRect().left + bar.getBoundingClientRect().width / 2 - titleWidth / 2;
-    const squeezed = right + 12 > titleLeft;
+    // The title is centered – compare with its edges (also while hidden, from its last width)
+    const barRect = bar.getBoundingClientRect();
+    const center = barRect.left + barRect.width / 2;
+    const own = Array.from(leading.children).map(c => c.getBoundingClientRect()).filter(r => r.width > 0);
+    if (!own.length) return;
+    const onRight = leading.getBoundingClientRect().left + leading.getBoundingClientRect().width / 2 > center;
+    const squeezed = onRight
+        ? Math.min(...own.map(r => r.left)) - 12 < center + titleWidth / 2
+        : Math.max(...own.map(r => r.right)) + 12 > center - titleWidth / 2;
     if (squeezed !== hidden) title.toggleAttribute("data-vc-tb-squeezed", squeezed);
 }
 
