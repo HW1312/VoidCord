@@ -60,6 +60,51 @@ function Get-InstalledBranches {
     foreach ($b in $Branches) {
         if (Test-Path (Join-Path $env:LOCALAPPDATA "$($b.Dir)\Update.exe")) { $b }
     }
+    $p = Get-Phoenix
+    if ($p) { $p }
+}
+
+# ---------------------------------------------------------------------------
+# Discord Phoenix (Discord's native Rust client). Vencord can't run there; VoidCord's Phoenix plugins run
+# on Sunbird (github.com/sunbird-tools/sunbird), a plugin loader for Phoenix. The installer puts the
+# plugins and VoidCord's plugin repository straight into Sunbird's folder, so Sunbird updates them from
+# the VoidCord GitHub releases (external.json).
+
+$SunbirdDir = Join-Path $env:LOCALAPPDATA "Sunbird"
+$PhoenixRepo = "https://github.com/$Repo/releases/latest/download/external.json"
+
+# Phoenix's install folder ("root") and the folder Sunbird keeps its plugins in, the way Sunbird finds them:
+# the root Sunbird saved in discord.txt, else Discord / PTB / Canary with a phoenix-* build, else
+# the official DiscordPhoenix\app install.
+function Get-Phoenix {
+    $local = $env:LOCALAPPDATA
+    $roots = @()
+    $saved = Join-Path $SunbirdDir "discord.txt"
+    if (Test-Path $saved) { $roots += ([IO.File]::ReadAllText($saved)).Trim() }
+    $roots += "Discord", "DiscordPTB", "DiscordCanary" | ForEach-Object { Join-Path $local $_ }
+    foreach ($root in $roots) {
+        if (-not $root -or -not (Test-Path $root)) { continue }
+        if (Get-ChildItem $root -Directory -Filter "phoenix-*" -ErrorAction SilentlyContinue | Where-Object { $_.Name -notlike "*.partial" }) {
+            return @{ Id = "phoenix"; Name = "Discord Phoenix"; Phoenix = $true; Root = $root; Home = Join-Path $root "phoenix\sunbird" }
+        }
+    }
+    $official = Join-Path $local "DiscordPhoenix"
+    if (Test-Path (Join-Path $official "app")) {
+        return @{ Id = "phoenix"; Name = "Discord Phoenix"; Phoenix = $true; Root = (Join-Path $official "app"); Home = Join-Path $official "sunbird" }
+    }
+}
+
+function Read-JsonFile($path) {
+    if (-not (Test-Path $path)) { return $null }
+    try { [IO.File]::ReadAllText($path) | ConvertFrom-Json } catch { $null }
+}
+
+# custom = Sunbird with VoidCord's plugins, other = Sunbird without them, none = no Sunbird
+function Get-PhoenixState($p) {
+    if (-not (Test-Path (Join-Path $SunbirdDir "sunbird.exe"))) { return "none" }
+    $sources = Read-JsonFile (Join-Path $p.Home "plugin-sources.json")
+    if ($sources -and ($sources.PSObject.Properties | Where-Object { $_.Value -eq $PhoenixRepo })) { return "custom" }
+    "other"
 }
 
 # ---------------------------------------------------------------------------
@@ -103,14 +148,133 @@ $Worker = {
         if ($p.ExitCode -ne 0) { throw "The Vencord installer failed for $($b.Name) (exit code $($p.ExitCode))." }
     }
 
+    # ---- Discord Phoenix (Sunbird)
+
+    $SunbirdDir = Join-Path $env:LOCALAPPDATA "Sunbird"
+    $PhoenixRepo = "https://github.com/$Repo/releases/latest/download/external.json"
+    $Utf8 = New-Object Text.UTF8Encoding $false
+
+    function Read-JsonFile($path) {
+        if (-not (Test-Path $path)) { return $null }
+        try { [IO.File]::ReadAllText($path) | ConvertFrom-Json } catch { $null }
+    }
+    # Sunbird reads these with a strict JSON parser: no BOM
+    function Write-JsonFile($path, $value) {
+        [IO.File]::WriteAllText($path, (ConvertTo-Json -InputObject $value -Depth 5), $Utf8)
+    }
+    # plugin-sources.json: plugin name -> repository it updates from
+    function Read-Sources($home_) {
+        $map = @{}
+        $json = Read-JsonFile (Join-Path $home_ "plugin-sources.json")
+        if ($json) { foreach ($prop in $json.PSObject.Properties) { $map[$prop.Name] = [string]$prop.Value } }
+        $map
+    }
+    function Read-Repos($home_) {
+        $json = Read-JsonFile (Join-Path $home_ "repos.json")
+        @($json | Where-Object { $_ -is [string] })
+    }
+
+    # Phoenix runs as Discord.exe from <root>\phoenix-<version>\, or from DiscordPhoenix\app
+    function Get-PhoenixProcesses($p) {
+        Get-Process -Name "Discord" -ErrorAction SilentlyContinue | Where-Object {
+            $_.Path -and $_.Path -like "$($p.Root)\*" -and ($_.Path -like "*\phoenix-*" -or $p.Root -like "*\DiscordPhoenix\app")
+        }
+    }
+
+    # Runs an exe and waits for it alone (Start-Process -Wait would also wait for the Discord it starts)
+    function Invoke-AndWait($exe, $arguments) {
+        $proc = [Diagnostics.Process]::Start((New-Object Diagnostics.ProcessStartInfo -Property @{ FileName = $exe; Arguments = $arguments; UseShellExecute = $false }))
+        $proc.WaitForExit()
+        $proc.ExitCode
+    }
+
+    function Install-Phoenix($p, $pct) {
+        $base = if ($Release) { "https://github.com/$Repo/releases/download/$Release" } else { "https://github.com/$Repo/releases/latest/download" }
+        Step "Downloading the Phoenix plugins..." $pct
+        $wc = New-Object Net.WebClient
+        $wc.Headers.Add("User-Agent", "VencordCustom-Installer")
+        try { $index = $wc.DownloadString("$base/external.json") | ConvertFrom-Json } finally { $wc.Dispose() }
+
+        $plugins = Join-Path $p.Home "plugins"
+        New-Item -ItemType Directory -Force $plugins | Out-Null
+        $sources = Read-Sources $p.Home
+        foreach ($entry in @($index)) {
+            $url = if ($entry.url -match "^https://") { $entry.url } else { "$base/$($entry.url)" }
+            $file = Join-Path $plugins "$($entry.name).js"
+            Download $url "$file.download"
+            if ($entry.sha256 -and (Get-FileHash "$file.download" -Algorithm SHA256).Hash -ne $entry.sha256) {
+                Remove-Item "$file.download" -Force
+                throw "The download of $($entry.name) for Phoenix is damaged. Try again in a minute."
+            }
+            Move-Item "$file.download" $file -Force
+            $sources[$entry.name] = $PhoenixRepo
+            Log "  $($entry.name)"
+        }
+        # Sunbird updates these plugins from VoidCord's releases, like a repository added in its settings
+        Write-JsonFile (Join-Path $p.Home "plugin-sources.json") $sources
+        # @() again: a function returning one item hands back the item, not a list
+        $repos = @(Read-Repos $p.Home)
+        if ($repos -notcontains $PhoenixRepo) { $repos += $PhoenixRepo }
+        Write-JsonFile (Join-Path $p.Home "repos.json") @($repos)
+
+        $launcher = Join-Path $SunbirdDir "sunbird.exe"
+        if (-not (Test-Path $launcher)) {
+            Step "Downloading Sunbird..." ($pct + 10)
+            $arch = if ($env:PROCESSOR_ARCHITECTURE -eq "ARM64") { "aarch64" } else { "x86_64" }
+            $setup = Join-Path $env:TEMP "sunbird-windows-$arch.exe"
+            Download "https://github.com/sunbird-tools/sunbird/releases/latest/download/sunbird-windows-$arch.exe" $setup
+            # Sunbird installs itself to %LOCALAPPDATA%\Sunbird with Start Menu and Desktop shortcuts, then
+            # starts Phoenix with the plugins loaded
+            Step "Installing Sunbird (Discord Phoenix starts)..." ($pct + 20)
+            Invoke-AndWait $setup "--discord `"$($p.Root)`"" | Out-Null
+            Remove-Item $setup -ErrorAction SilentlyContinue
+            if (-not (Test-Path $launcher)) { throw "Sunbird did not finish installing. Open the installer again and retry." }
+        } elseif ($StartAfter) {
+            Step "Starting Discord Phoenix..." 98
+            Start-Process $launcher
+        }
+    }
+
+    function Uninstall-Phoenix($p, $pct) {
+        Step "Removing VoidCord from Discord Phoenix..." $pct
+        $plugins = Join-Path $p.Home "plugins"
+        $sources = Read-Sources $p.Home
+        foreach ($name in @($sources.Keys | Where-Object { $sources[$_] -eq $PhoenixRepo })) {
+            Remove-Item (Join-Path $plugins "$name.js") -Force -ErrorAction SilentlyContinue
+            $sources.Remove($name)
+            Log "  $name"
+        }
+        if (Test-Path $p.Home) {
+            Write-JsonFile (Join-Path $p.Home "plugin-sources.json") $sources
+            Write-JsonFile (Join-Path $p.Home "repos.json") @(Read-Repos $p.Home | Where-Object { $_ -ne $PhoenixRepo })
+        }
+        # Nothing else of Sunbird's left in use: remove Sunbird too (it shows its own "uninstalled" message)
+        $launcher = Join-Path $SunbirdDir "sunbird.exe"
+        $others = Get-ChildItem $plugins -File -ErrorAction SilentlyContinue | Where-Object { $_.Extension -in ".js", ".wasm" }
+        if ((Test-Path $launcher) -and -not $others) {
+            Step "Removing Sunbird..." ($pct + 10)
+            Invoke-AndWait $launcher "--discord `"$($p.Root)`" --uninstall" | Out-Null
+        }
+    }
+
     try {
         [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12
         $names = ($Selected | ForEach-Object { $_.Name }) -join ", "
+        $phoenix = $Selected | Where-Object { $_.Phoenix } | Select-Object -First 1
+        $Selected = @($Selected | Where-Object { -not $_.Phoenix })
 
         Step "Closing $names..." 5
         $exes = $Selected | ForEach-Object { $_.Exe }
-        Get-Process -Name $exes -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
-        for ($i = 0; $i -lt 50 -and (Get-Process -Name $exes -ErrorAction SilentlyContinue); $i++) { Start-Sleep -Milliseconds 100 }
+        if ($exes) { Get-Process -Name $exes -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue }
+        if ($phoenix) { Get-PhoenixProcesses $phoenix | Stop-Process -Force -ErrorAction SilentlyContinue }
+        for ($i = 0; $i -lt 50 -and (($exes -and (Get-Process -Name $exes -ErrorAction SilentlyContinue)) -or ($phoenix -and (Get-PhoenixProcesses $phoenix))); $i++) {
+            Start-Sleep -Milliseconds 100
+        }
+
+        if ($phoenix) {
+            if ($Mode -eq "install") { Install-Phoenix $phoenix 10 } else { Uninstall-Phoenix $phoenix 10 }
+        }
+        if (-not $Selected) { $sync.Pct = 100; return }
 
         New-Item -ItemType Directory -Force $Target | Out-Null
 
@@ -548,7 +712,7 @@ function Update-Branches {
     }
 
     $states = @{}
-    foreach ($b in $found) { $states[$b.Id] = Get-BranchState $b }
+    foreach ($b in $found) { $states[$b.Id] = if ($b.Phoenix) { Get-PhoenixState $b } else { Get-BranchState $b } }
     $anyCustom = @($states.Values | Where-Object { $_ -ne "none" }).Count -gt 0
 
     foreach ($b in $found) {
@@ -574,7 +738,7 @@ function Update-Branches {
         $dot.Margin = "0,1,7,0"
         $dot.VerticalAlignment = "Center"
         $label = New-Object Windows.Controls.TextBlock
-        $label.Text = $StateLook[$state][1]
+        $label.Text = if ($b.Phoenix -and $state -eq "other") { "Sunbird without VoidCord" } else { $StateLook[$state][1] }
         $label.FontSize = 12
         $label.Foreground = $win.FindResource("Text")
         [void]$status.Children.Add($dot)
@@ -656,9 +820,16 @@ function Complete-Job {
         Set-LogVisible $true
     } elseif ($script:Mode -eq "install") {
         $arrow = [char]0x203A
-        Show-Result $true ("Done! VoidCord is installed in $names.`n`n" +
-            "First time? In Discord open Settings $arrow Vencord $arrow Plugins, turn on PluginHub and press Ctrl+R. " +
-            "The grid icon at the top left then lets you manage all custom plugins.")
+        $text = "Done! VoidCord is installed in $names."
+        if ($script:Selected | Where-Object { -not $_.Phoenix }) {
+            $text += "`n`nFirst time? In Discord open Settings $arrow Vencord $arrow Plugins, turn on PluginHub and press Ctrl+R. " +
+                "The grid icon at the top left then lets you manage all custom plugins."
+        }
+        if ($script:Selected | Where-Object { $_.Phoenix }) {
+            $text += "`n`nDiscord Phoenix: always open it with the Sunbird shortcut (Start menu or Desktop), the normal " +
+                "Discord shortcut starts it without plugins. The plugins are in Settings $arrow Sunbird and update themselves."
+        }
+        Show-Result $true $text
     } else {
         Show-Result $true "Uninstalled. $names is back to normal."
     }

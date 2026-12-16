@@ -27,6 +27,8 @@ const RELEASE = join(ROOT, "release");
 // What friends get: one standalone exe; files/ is only the staging folder for what gets embedded into it
 const FILES = join(RELEASE, "files");
 const INSTALLER = join(RELEASE, "VoidCord-Installer.exe");
+// Phoenix plugin bundles + external.json for the release (not embedded in the installer, it downloads them)
+const PHOENIX_OUT = join(RELEASE, "phoenix");
 const IGNORED = new Set(["Vencord", "release", "node_modules", "dist"]);
 // GitHub-Repo, aus dessen Releases der Vencord-Updater der Freunde lädt (muss öffentlich sein)
 const REPO = "HW1312/VoidCord";
@@ -302,6 +304,15 @@ if (args.has("--package")) {
 
     // dist/ wieder auf den normalen Build für dein eigenes Discord zurücksetzen
     build();
+
+    // Plugins für Discord Phoenix (Sunbird): phoenix/dist/*.js + external.json, das Sunbird als Repository
+    // "HW1312/VoidCord" liest (= releases/latest/download/external.json) und daraus Updates holt
+    run("node phoenix/build.mjs", ROOT);
+    mkdirSync(PHOENIX_OUT, { recursive: true });
+    for (const f of readdirSync(join(ROOT, "phoenix", "dist"))) {
+        const out = f === "index.json" ? "external.json" : f;
+        cpSync(join(ROOT, "phoenix", "dist", f), join(PHOENIX_OUT, out));
+    }
     for (const f of ["Installer.ps1", "logo.png", "icon.png"])
         cpSync(join(ROOT, "share", f), join(FILES, f));
     // Shown in the installer window
@@ -360,7 +371,9 @@ if (args.has("--release")) {
     const assets = ["patcher.js", "preload.js", "renderer.js", "renderer.css"]
         .map(f => `"${join(FILES, "dist", f)}"`)
         // Older installers fetch the new exe from here to update themselves
-        .concat(`"${INSTALLER}"`, `"${ANDROID_OUT}"`, hasApk ? [`"${APK_OUT}"`] : []);
+        .concat(`"${INSTALLER}"`, `"${ANDROID_OUT}"`, hasApk ? [`"${APK_OUT}"`] : [])
+        // Discord Phoenix: Sunbird reads external.json and downloads the plugins next to it
+        .concat(readdirSync(PHOENIX_OUT).map(f => `"${join(PHOENIX_OUT, f)}"`));
     // Release notes = commit body, shown as changelog in the UpdateButton plugin. One line per change:
     //   - Added: Plugin X in the Plugin Hub
     //   - Fixed: Popout shows GIFs again
