@@ -18,12 +18,12 @@
 }
 
 /* Discord's tooltip has a max width – only a tooltip with our counts in it may grow, so the pill always fits */
-[class*="tooltip"]:has(.vc-voicecount-count) {
+.vc-voicecount-tooltip {
     max-width: none !important;
 }
 
 /* the avatars keep their spot on the left, the pill goes to the right edge */
-div:has(> .vc-voicecount-count) {
+div.vc-voicecount-row {
     gap: 8px;
     flex-wrap: nowrap;
     min-width: max-content;

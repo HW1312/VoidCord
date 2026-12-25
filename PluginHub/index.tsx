@@ -75,7 +75,10 @@ export const settings = definePluginSettings({
  */
 const PERF_DEFAULTS: (() => void)[] = [
     // BetterSettings eagerLoad preloads the whole settings UI at start: +15 000 CSS rules, +17 MB heap (bench, 2026-10-12)
-    () => { Settings.plugins.BetterSettings.eagerLoad = false; }
+    () => { Settings.plugins.BetterSettings.eagerLoad = false; },
+    // Vencord keeps Discord drawing at full speed behind other windows (a game, the browser). Off: Chromium pauses
+    // drawing while the window is covered – calls, sounds and notifications go on (2026-12-25)
+    () => { Settings.disableBackgroundOptimization = false; }
 ];
 
 function applyPerfDefaults() {

@@ -182,7 +182,9 @@ const brand = src => src.split("\n").map(l => (BRAND_KEEP.test(l) ? l : l.replac
  */
 const SOURCE_TWEAKS = [
     // BetterSettings eagerLoad: +15 000 CSS rules and +17 MB heap at start (bench, 2026-10-12)
-    ["plugins/betterSettings/index.tsx", /(eagerLoad: \{[^}]*?default: )true/, "$1false"]
+    ["plugins/betterSettings/index.tsx", /(eagerLoad: \{[^}]*?default: )true/, "$1false"],
+    // Pause drawing while Discord is covered by another window (see PERF_DEFAULTS)
+    ["api/Settings.ts", /(disableBackgroundOptimization: )true/, "$1false"]
 ];
 
 function withBranding(fn) {
