@@ -27,7 +27,7 @@
     border-radius: 50%;
     background: var(--vc-ui-green);
     box-shadow: 0 0 0 2px var(--vc-ui-glass);
-    animation: vc-frienddock-ping 1.8s ease-out infinite;
+    animation: vc-frienddock-ping 1.8s ease-out 3;
 }
 
 /* ---------- Logo ---------- */

@@ -81,7 +81,7 @@
     height: 7px;
     border-radius: 50%;
     background: var(--vc-ui-green);
-    animation: vc-ui-pulse 1.6s ease-in-out infinite;
+    animation: vc-ui-pulse 1.6s ease-in-out 3;
 }
 
 .vc-linkcards-live-dot-stale {
