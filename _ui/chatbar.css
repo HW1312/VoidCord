@@ -1,15 +1,17 @@
 /* Chat input: in a narrow window the chat-bar buttons of all the plugins squeeze the text field to almost nothing
    (one word per line). The field keeps a minimum width; the buttons move to their own row below it when they no
-   longer fit beside it. Always on, whatever plugins are enabled. */
-[class*="channelTextArea_"] [class*="inner_"] {
+   longer fit beside it. Always on, whatever plugins are enabled.
+   [--name] is replaced with Discord's real class (index.tsx). Never write `[class*="a"] [class*="b"]` here: with such a
+   rule, every class change anywhere makes the browser restyle all elements below it (100 ms for a full page). */
+[--channelTextArea] [--inner] {
     flex-wrap: wrap;
 }
 
-[class*="channelTextArea_"] [class*="inner_"] > [class*="textArea_"] {
+[--channelTextArea] [--inner] > [--textArea] {
     flex: 1 1 260px;
     min-width: 260px;
 }
 
-[class*="channelTextArea_"] [class*="inner_"] > [class*="buttons_"] {
+[--channelTextArea] [--inner] > [--buttons] {
     margin-left: auto;
 }
