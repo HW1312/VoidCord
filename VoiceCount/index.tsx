@@ -28,7 +28,10 @@ const BOT_ICON = strokeIcon("M12 8V4H8", "M6 8h12a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H
 /** Classes for ui.css. As :has() selectors, the browser had to test them on every div in Discord */
 function markParents(el: HTMLElement | null) {
     el?.parentElement?.classList.add(cl("row"));
-    el?.closest('[class*="tooltip"]')?.classList.add(cl("tooltip"));
+    // Every level: the max width is on Discord's outer .tooltip_, the nearest match is .tooltipContent_ inside it
+    for (let p = el?.parentElement; p; p = p.parentElement) {
+        if (p.matches('[class*="tooltip"]')) p.classList.add(cl("tooltip"));
+    }
 }
 
 /**
