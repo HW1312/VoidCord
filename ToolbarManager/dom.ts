@@ -227,13 +227,19 @@ function scanContainer(bar: Bar, container: Element, keys: Set<string>) {
         domKeys.push(item.key);
         const known = data[bar].seen[item.key];
         // Newly detected - or so far without an icon preview (e.g. because the icon was rendered later)
-        if (!known || (!known.icon && item.els.some(el => el.querySelector("svg")))) found.push(item.describe());
+        const svg = known?.icon ? null : item.els.map(el => el.querySelector("svg")).find(Boolean);
+        if (!known || (svg && !triedIcons.has(svg))) {
+            // Icons too large to store stay without a preview – don't clone the same one again on every scan
+            if (svg) triedIcons.add(svg);
+            found.push(item.describe());
+        }
     }
 
     registerSeen(bar, found, domKeys);
 }
 
 let scanning = false;
+const triedIcons = new WeakSet<Element>();
 
 export function scan() {
     if (scanning) return;
@@ -361,6 +367,26 @@ let observer: MutationObserver | null = null;
 let unsubscribe: (() => void) | null = null;
 let rescanQueued = false;
 
+/** Everything chatContainers() / titleContainers() look for, plus the bars already found (they may be removed) */
+function barSelector() {
+    let selector = `[${ATTR_CONTAINER}], [${ATTR_KEY}], [${ATTR_ANCHOR}]`;
+    try {
+        const button = ChannelTextAreaClasses.buttonContainer?.split(" ")[0];
+        if (button) selector += `, .${CSS.escape(button)}`;
+    } catch { /* classes not found (yet) */ }
+    return selector;
+}
+
+function touchesBar({ target, addedNodes, removedNodes }: MutationRecord, selector: string) {
+    if ((target as Element).closest?.(`[${ATTR_CONTAINER}]`)) return true;
+    for (const nodes of [addedNodes, removedNodes]) {
+        for (const node of nodes) {
+            if (node instanceof Element && (node.matches(selector) || (node.firstElementChild && node.querySelector(selector)))) return true;
+        }
+    }
+    return false;
+}
+
 function queueRescan() {
     if (rescanQueued) return;
     rescanQueued = true;
@@ -380,8 +406,12 @@ export function startDom() {
         queueRescan();
     });
 
-    // Scan synchronously in the observer callback (microtask before painting) -> no flicker after a re-render
-    observer = new MutationObserver(() => scan());
+    // Scan synchronously in the observer callback (microtask before painting) -> no flicker after a re-render.
+    // Only for changes that touch a bar: scanning searches the whole document, and Discord changes the DOM constantly
+    observer = new MutationObserver(records => {
+        const selector = barSelector();
+        if (records.some(r => touchesBar(r, selector))) scan();
+    });
     observer.observe(document.body, { childList: true, subtree: true });
 
     wrapChatButtons();

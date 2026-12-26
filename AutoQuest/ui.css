@@ -77,7 +77,7 @@
     border-radius: 50%;
     background: var(--vc-ui-green);
     pointer-events: none;
-    animation: vc-ui-pulse 1.6s ease-in-out infinite;
+    animation: vc-ui-pulse 1.6s ease-in-out 3;
 }
 
 .vc-autoquest-tb-attention::after {

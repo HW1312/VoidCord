@@ -233,7 +233,8 @@ export function start(seconds: number, withMic: boolean) {
             const mic = withMic ? await openMic() : null;
             streams = mic ? [system, mic] : [system];
 
-            ctx = new AudioContext({ sampleRate: RATE });
+            // No output device: nothing is played, so Windows doesn't have to keep one open for the silence
+            ctx = new AudioContext({ sampleRate: RATE, sinkId: { type: "none" } } as AudioContextOptions);
             // Inputs 0/1 = PC sound left/right, 2 = mic (mono)
             const merger = ctx.createChannelMerger(3);
             const splitter = ctx.createChannelSplitter(2);

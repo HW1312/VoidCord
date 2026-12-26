@@ -102,7 +102,7 @@
     height: 8px;
     border-radius: 50%;
     background: var(--vc-ui-green);
-    animation: vc-chatpopout-pulse 2s ease-in-out infinite;
+    animation: vc-chatpopout-pulse 2s ease-in-out 3;
 }
 
 @keyframes vc-chatpopout-pulse {

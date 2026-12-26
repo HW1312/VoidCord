@@ -263,7 +263,7 @@
 
 /* Note card in the ModNotes channel – replaces the raw text of the note message */
 
-li[id^="chat-messages-"]:has(.vc-modkit-card) [id^="message-content-"] {
+[data-vc-modkit-card] [id^="message-content-"] {
     display: none;
 }
 

@@ -7,7 +7,7 @@
 }
 
 .vc-updatebtn-ready svg {
-    animation: vc-updatebtn-bob 2s ease-in-out infinite;
+    animation: vc-updatebtn-bob 2s ease-in-out 3;
 }
 
 @keyframes vc-updatebtn-bob {

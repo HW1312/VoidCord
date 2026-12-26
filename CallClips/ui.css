@@ -13,7 +13,8 @@
     height: 20px;
 }
 
-/* Small red dot while the last seconds are being kept */
+/* Small red dot while the last seconds are being kept. Pulses 3 times only: an endless animation makes Discord redraw
+   its window at full speed for the whole call */
 .vc-callclips-rec-dot {
     position: absolute;
     top: -1px;
@@ -22,7 +23,7 @@
     height: 7px;
     border-radius: 50%;
     background: var(--vc-ui-red);
-    animation: vc-ui-pulse 1.6s ease-in-out infinite;
+    animation: vc-ui-pulse 1.6s ease-in-out 3;
 }
 
 /* Check after clipping in the voice panel */

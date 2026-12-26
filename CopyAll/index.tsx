@@ -265,7 +265,8 @@ function onMouseMove(e: MouseEvent) {
     if (e.buttons) return; // selecting text or dragging
     lastX = e.clientX;
     lastY = e.clientY;
-    if (!frame) frame = requestAnimationFrame(update);
+    // Looking up what's under the mouse forces a layout – 16 times a second is enough, not once per frame
+    if (!frame) frame = window.setTimeout(update, 60);
 }
 
 function onScroll() {
@@ -337,7 +338,7 @@ export default definePlugin({
     stop() {
         document.removeEventListener("mousemove", onMouseMove);
         document.removeEventListener("scroll", onScroll, { capture: true });
-        if (frame) cancelAnimationFrame(frame);
+        clearTimeout(frame);
         frame = 0;
         clearTimeout(hideTimer);
         hideTimer = undefined;

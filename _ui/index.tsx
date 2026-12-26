@@ -10,19 +10,27 @@
 
 import "./fonts.generated.css";
 import "./ui.css";
-import "./chatbar.css";
+import "./discordClasses";
 
-import { classNameFactory } from "@api/Styles";
+import { classNameFactory, enableStyle, setStyleClassNames } from "@api/Styles";
 import ErrorBoundary from "@components/ErrorBoundary";
 import { classes } from "@utils/misc";
 import { ModalRoot, ModalSize } from "@utils/modal";
+import { filters, mapMangledCssClasses, waitFor } from "@webpack";
 import { createRoot, openModal, ReactDOM, Tooltip, useEffect, useRef, useState } from "@webpack/common";
 import type { CSSProperties, ReactNode } from "react";
 
 import { APP_GLYPHS } from "./appGlyphs";
+import chatbarStyle from "./chatbar.css?managed";
 
 export const cl = classNameFactory("vc-ui-");
 export { classes };
+
+const CHATBAR_CLASSES = ["channelTextArea", "inner", "textArea", "buttons"];
+waitFor(filters.byClassNames(...CHATBAR_CLASSES), m => {
+    setStyleClassNames(chatbarStyle, mapMangledCssClasses(m, CHATBAR_CLASSES));
+    enableStyle(chatbarStyle);
+});
 
 // ---------------------------------------------------------------- Icons
 

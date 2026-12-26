@@ -21,12 +21,14 @@
 
 import * as DataStore from "@api/DataStore";
 import { Settings } from "@api/Settings";
-import { ContextMenuApi, createRoot, Menu, useEffect, useReducer } from "@webpack/common";
+import { ContextMenuApi, createRoot, Menu, useEffect, useReducer, useRef } from "@webpack/common";
 import type { ReactNode } from "react";
 
 import { Button, cl } from "./index";
 
 const ATTR = "data-vc-tb";
+/** On the container of the slots. As `:has(> [data-vc-tb])`, every new element in Discord restyled the whole page */
+const BAR_ATTR = "data-vc-tb-bar";
 const STORE_KEY = "VoidCord_titleBar";
 /** Saved slots come first (in this order), new ones after them */
 const ORDER_BASE = 1000;
@@ -84,7 +86,7 @@ function applyOrder() {
     styleEl.textContent = [
         `[${ATTR}] { order: ${ORDER_BASE + 500} !important; }`,
         // Discord's own buttons in the same part (inbox, help, Vencord's toolbox …) stay right of the icons
-        `:has(> [${ATTR}]) > :not([${ATTR}]) { order: ${ORDER_BASE * 10}; }`,
+        `[${BAR_ATTR}] > :not([${ATTR}]) { order: ${ORDER_BASE * 10}; }`,
         ...list.map((id, i) => `[${ATTR}="${CSS.escape(id)}"] { order: ${ORDER_BASE + i} !important; }`),
         ...hidden.map(id => `[${ATTR}="${CSS.escape(id)}"] { display: none !important; }`)
     ].join("\n");
@@ -187,14 +189,16 @@ function watchBar() {
 
 function TitleBarSlot({ id, render }: { id: string; render(): ReactNode; }) {
     const [, rerender] = useReducer((x: number) => x + 1, 0);
+    const ref = useRef<HTMLDivElement>(null);
     useEffect(() => {
+        ref.current?.parentElement?.setAttribute(BAR_ATTR, "");
         listeners.add(rerender);
         // A new icon can push the icons into the title
         requestAnimationFrame(() => { watchBar(); checkSqueeze(); });
         return () => void listeners.delete(rerender);
     }, []);
     return (
-        <div {...{ [ATTR]: id }} className={cl("tb-slot")}>
+        <div ref={ref} {...{ [ATTR]: id }} className={cl("tb-slot")}>
             {render()}
         </div>
     );

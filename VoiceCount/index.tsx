@@ -25,6 +25,15 @@ const cl = classNameFactory("vc-voicecount-");
 /** Lucide "bot" */
 const BOT_ICON = strokeIcon("M12 8V4H8", "M6 8h12a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2v-8a2 2 0 0 1 2-2z", "M2 14h2", "M20 14h2", "M15 13v2", "M9 13v2");
 
+/** Classes for ui.css. As :has() selectors, the browser had to test them on every div in Discord */
+function markParents(el: HTMLElement | null) {
+    el?.parentElement?.classList.add(cl("row"));
+    // Every level: the max width is on Discord's outer .tooltip_, the nearest match is .tooltipContent_ inside it
+    for (let p = el?.parentElement; p; p = p.parentElement) {
+        if (p.matches('[class*="tooltip"]')) p.classList.add(cl("tooltip"));
+    }
+}
+
 /**
  * One pill, right-aligned: real users, then (dimmed, after a thin divider) the bots – icon + number only, the
  * tooltip is narrow. The words and the total are in the hover text.
@@ -34,7 +43,7 @@ function Count({ users }: { users: (User | null | undefined)[]; }) {
     const bots = users.filter(u => u?.bot).length;
     const people = total - bots;
     return (
-        <span className={cl("count")} title={`${total.toLocaleString()} in total: ${people.toLocaleString()} ${people === 1 ? "user" : "users"}, ${bots.toLocaleString()} ${bots === 1 ? "bot" : "bots"}`}>
+        <span ref={markParents} className={cl("count")} title={`${total.toLocaleString()} in total: ${people.toLocaleString()} ${people === 1 ? "user" : "users"}, ${bots.toLocaleString()} ${bots === 1 ? "bot" : "bots"}`}>
             <span className={cl("part")}>
                 <Icon path={ICONS.user} size={12} />
                 {people.toLocaleString()}
