@@ -185,9 +185,11 @@ const SOURCE_TWEAKS = [
     ["plugins/betterSettings/index.tsx", /(eagerLoad: \{[^}]*?default: )true/, "$1false"],
     // Pause drawing while Discord is covered by another window (see PERF_DEFAULTS)
     ["api/Settings.ts", /(disableBackgroundOptimization: )true/, "$1false"],
-    // `[class*="a"] [class*="b"]` makes every class change in Discord restyle all elements below it (100 ms for a full
-    // page). MessageLogger: only hid a separator in a bar Discord no longer has. SpotifyControls: same elements without it.
-    ["plugins/messageLogger/messageLogger.css", /,\s*\.messagelogger-deleted \[class\*="buttonsInner"\] \[class\*="separator"\]/, ""],
+    // `[class*="a"] [class*="b"]` makes every class change in Discord restyle all elements below it (100 ms and more).
+    // The first three are in _ui/discordClasses.ts with Discord's real classes; SpotifyControls hits the same elements.
+    ["plugins/messageLogger/messageLogger.css", /\.messagelogger-deleted \[class\*="buttonsInner"\][^{]*\{[^}]*\}/, ""],
+    ["plugins/callTimer/alignedChatInputFix.css", /\[class\*="panels"\] \[class\*="inner"\],\s*/, ""],
+    ["plugins/_api/memberListDecorators/style.css", /\[class\*="withDisplayNameStyles"\] \[class\^="name"\] \{[^}]*\}/, ""],
     ["plugins/spotifyControls/spotifyStyles.css", /(#vc-spotify-progress-bar(?::hover)? > )\[class\*="slider"\](?=(?::hover)? \[class)/g, "$1*"]
 ];
 

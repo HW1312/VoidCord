@@ -10,6 +10,7 @@
 
 import "./fonts.generated.css";
 import "./ui.css";
+import "./discordClasses";
 
 import { classNameFactory, enableStyle, setStyleClassNames } from "@api/Styles";
 import ErrorBoundary from "@components/ErrorBoundary";

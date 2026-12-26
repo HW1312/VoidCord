@@ -957,6 +957,17 @@ export const SettingsPanel = ErrorBoundary.wrap(() => {
 
 // ---------------------------------------------------------------- Note card (ModNotes channel)
 
+/** Marks the message as long as its card is there (as :has(.card), every new element in Discord restyled the page) */
+function HideRawText() {
+    const ref = useRef<HTMLElement>(null);
+    useEffect(() => {
+        const li = ref.current?.closest('li[id^="chat-messages-"]');
+        li?.setAttribute("data-vc-modkit-card", "");
+        return () => li?.removeAttribute("data-vc-modkit-card");
+    }, []);
+    return <i ref={ref} hidden />;
+}
+
 /**
  * A note message in the ModNotes channel, shown as a card. The raw text (with the data spoiler) is hidden by
  * ui.css as long as the card is there – without ModKit, people just see the text.
@@ -973,6 +984,7 @@ export const NoteCard = ErrorBoundary.wrap(({ message }: { message: any; }) => {
 
     return (
         <div className={cl("card")} style={{ "--modkit-type": `var(--vc-ui-${TYPE_COLOR[note.type]})` } as React.CSSProperties}>
+            <HideRawText />
             <div className={cl("card-head")}>
                 <TypeBadge type={note.type}>
                     {NOTE_LABELS[note.type]}{note.duration ? ` · ${formatDuration(note.duration)}` : ""}
