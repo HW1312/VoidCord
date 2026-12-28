@@ -69,7 +69,7 @@ export function About() {
 
             <Section
                 title="Quantum computers"
-                footer="Keys made before the hybrid handshake show “Not quantum-safe” in the key list. Delete them and start the encrypted chat again to get a quantum-safe key."
+                footer="Keys made before the hybrid handshake show “Not quantum-safe” in the key list. Archive them and start the encrypted chat again to get a quantum-safe key."
             >
                 <Row title="Key exchange (ECDH + ML-KEM-768)" trailing={<State tone="ok" check>Safe</State>} />
                 <Row title="ChaCha20 and AES with 256-bit keys" subtitle="A quantum computer halves the strength to 128 bit – still far out of reach" trailing={<State tone="ok" check>Safe</State>} />
@@ -93,12 +93,12 @@ export function About() {
                 />
                 <Row
                     title="Keys are stored on your PC"
-                    note="In Discord's local storage, not locked with a password. Anyone with access to your PC or a virus on it can read them – and then your messages."
+                    note="In Discord's local storage and as a copy in Vencord's data folder (SecretChat/keys.json), not locked with a password. Keys are never deleted. Anyone with access to your PC or a virus on it can read them – and then your messages."
                     align="top"
                 />
                 <Row
                     title="One key per chat"
-                    note="If a key leaks, every message sent with it can be read. Delete the key and connect again to start over with a new one."
+                    note="If a key leaks, every message sent with it can be read. Archive the key and connect again to start over with a new one."
                     align="top"
                 />
                 <Row

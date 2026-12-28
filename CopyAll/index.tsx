@@ -5,7 +5,7 @@
  *   - message text → button right at the end of the text (shown while the message is hovered): the original
  *     text with its markdown (**bold**, `code` …), so pasted into Discord it looks the same again
  *   - pictures / stickers → floating button in a free corner (see place.ts): the picture itself (any format → PNG, main process)
- *   - GIFs / videos → their link (the clipboard can't hold animations; pasted into Discord it shows the GIF)
+ *   - GIFs / videos → the file itself (GIF sites: the real GIF), pasted into Discord it's an upload. Never the link
  *   - code blocks → floating button in their corner: the code
  *
  * The floating button: one element on <body> (own React root, pointer-events only on the button) that follows
@@ -26,6 +26,7 @@ import { createRoot, MessageStore, React, Tooltip, useEffect, useReducer, useRef
 
 import { Icon, IconButton, ICONS, notify } from "../_ui";
 import { BUTTON, findSpot, Kind } from "./place";
+import { fileName, gifOf, isAnimated, typeOf } from "./source";
 
 const Native = VencordNative.pluginHelpers.CopyAll as PluginNative<typeof import("./native")> | undefined;
 const logger = new Logger("CopyAll");
@@ -43,8 +44,8 @@ interface Target {
 const LABELS: Record<Kind, string> = {
     code: "Copy code",
     image: "Copy image",
-    gif: "Copy GIF link",
-    video: "Copy video link"
+    gif: "Copy GIF",
+    video: "Copy video"
 };
 
 // ---------------------------------------------------------------- Finding what's under the mouse
@@ -59,32 +60,20 @@ function messageOf(el: Element) {
 const inMessage = (el: Element) => !!el.closest('[id^="chat-messages-"]');
 
 /** Discord's media proxy URL → the original file (size / format params removed, signature kept) */
-function originalUrl(src: string, asLink: boolean) {
+function originalUrl(src: string) {
     try {
         const u = new URL(src, location.href);
         if (u.protocol === "blob:" || u.protocol === "data:") return src;
         for (const p of ["width", "height", "quality", "format", "size"]) u.searchParams.delete(p);
-        // Attachments: the CDN link is what you'd share (media.discordapp.net is the resizing proxy)
-        if (asLink && u.hostname === "media.discordapp.net" && u.pathname.startsWith("/attachments/")) u.hostname = "cdn.discordapp.com";
+        // Attachments: the CDN has the uploaded file, media.discordapp.net is the resizing proxy
+        if (u.hostname === "media.discordapp.net" && u.pathname.startsWith("/attachments/")) u.hostname = "cdn.discordapp.com";
         return u.toString();
     } catch {
         return src;
     }
 }
 
-const isAnimatedSrc = (src: string) => /\.gif($|\?)/i.test(src) || /[?&]animated=true/.test(src);
-
-/** A GIF embed (Tenor / Giphy) plays as a <video>: share its page link, that's what shows the GIF again */
-function embedLinkOf(video: HTMLVideoElement) {
-    const msg: any = messageOf(video);
-    const src = (video.currentSrc || video.src).split("?")[0];
-    if (!msg || !src) return null;
-    for (const e of msg.embeds ?? []) {
-        const urls = [e.video?.url, e.video?.proxyURL, e.video?.proxy_url, e.thumbnail?.url, e.thumbnail?.proxyURL, e.thumbnail?.proxy_url];
-        if (e.url && urls.some((u: string | undefined) => u && u.split("?")[0] === src)) return e.url as string;
-    }
-    return null;
-}
+const looksAnimated = (src: string) => /\.gif($|\?)/i.test(src) || /[?&]animated=true/.test(src);
 
 function mediaTarget(stack: Element[]): Target | null {
     const media = stack.find((e): e is HTMLImageElement | HTMLVideoElement => (e instanceof HTMLImageElement || e instanceof HTMLVideoElement));
@@ -98,17 +87,12 @@ function mediaTarget(stack: Element[]): Target | null {
         const src = media.currentSrc || media.src;
         if (!src) return null;
         // GIF embeds loop without controls; real videos have Discord's player around them
-        const link = embedLinkOf(media);
-        const kind: Kind = link || media.loop ? "gif" : "video";
-        return { kind, el: media, copy: () => copyToClipboard(link ?? originalUrl(src, true)) };
+        return { kind: media.loop ? "gif" : "video", el: media, copy: () => copyFile(originalUrl(src)) };
     }
 
     const src = media.currentSrc || media.src;
     if (!src) return null;
-    if (isAnimatedSrc(src)) {
-        return { kind: "gif", el: media, copy: () => copyToClipboard(originalUrl(src, true)) };
-    }
-    return { kind: "image", el: media, copy: () => copyImage(originalUrl(src, false)) };
+    return { kind: looksAnimated(src) ? "gif" : "image", el: media, copy: () => copyFile(originalUrl(src)) };
 }
 
 /** Code blocks get the floating button in their corner (the message text itself: hover toolbar, see below) */
@@ -162,7 +146,7 @@ function TextCopyButton({ message }: { message: Message; }) {
     );
 }
 
-// ---------------------------------------------------------------- Copying a picture
+// ---------------------------------------------------------------- Copying a file
 
 async function toPng(blob: Blob): Promise<Uint8Array> {
     const bmp = await createImageBitmap(blob);
@@ -182,19 +166,43 @@ async function loadBytes(url: string) {
     const local = url.startsWith("blob:") || url.startsWith("data:");
     if (!local && Native) {
         try {
-            return await Native.fetchImage(url);
+            return await Native.fetchFile(url);
         } catch (e) {
             // Main process part missing (Discord only reloaded, not restarted) or failed – try the page itself
             logger.warn("Loading through the main process failed, trying directly", e);
         }
     }
     const res = await fetch(url);
-    if (!res.ok) throw new Error(`Couldn't load the picture (${res.status})`);
+    if (!res.ok) throw new Error(`Couldn't load the file (${res.status})`);
     return new Uint8Array(await res.arrayBuffer());
 }
 
-async function copyImage(url: string) {
-    const png = await toPng(new Blob([await loadBytes(url) as BlobPart]));
+/** The file behind a GIF or video player: on GIF sites the GIF, not the small video that is shown */
+async function loadMedia(url: string) {
+    const gif = /^https?:/.test(url) ? gifOf(url) : null;
+    if (gif) {
+        try {
+            const bytes = await loadBytes(gif);
+            if (typeOf(bytes) === "gif") return bytes;
+        } catch (e) {
+            logger.warn("No GIF for this video, copying the video", e);
+        }
+    }
+    return loadBytes(url);
+}
+
+async function copyFile(url: string) {
+    const bytes = await loadMedia(url);
+    const type = typeOf(bytes);
+    if (!type) throw new Error("This isn't a picture or video");
+    // A picture goes on the clipboard as a picture – that can be pasted everywhere, also into Paint or a document
+    if (/^(png|jpg|webp|avif)$/.test(type) && !isAnimated(bytes)) return copyImage(bytes);
+    if (!Native?.writeFileToClipboard) throw new Error("Restart Discord completely once, then it works");
+    await Native.writeFileToClipboard(bytes, fileName(url, type));
+}
+
+async function copyImage(bytes: Uint8Array) {
+    const png = await toPng(new Blob([bytes as BlobPart]));
     let nativeError: unknown;
     if (Native) {
         try {
@@ -293,7 +301,11 @@ function CopyLayer() {
                 icon={ICONS.copy}
                 label={LABELS[t.kind]}
                 onClick={() => {
-                    t.copy().catch(e => {
+                    const note = t.kind === "gif" || t.kind === "video" ? LABELS[t.kind].slice(5) : null;
+                    t.copy().then(() => {
+                        // A big file takes a moment: say when it can be pasted
+                        if (note) notify({ title: `${note} copied`, kind: "success", app: "CopyAll" });
+                    }).catch(e => {
                         logger.error("Copying failed", e);
                         notify({ title: "Couldn't copy", body: reason(e), kind: "error", app: "CopyAll" });
                     });
@@ -308,7 +320,7 @@ function CopyLayer() {
 export default definePlugin({
     name: "CopyAll",
     description: "Copy buttons for everything in the chat: message text (with its formatting), code blocks, pictures, stickers, GIFs and videos",
-    about: "Copy anything in a chat with one click: the message text with its formatting from the button at the end of the text, and pictures, GIFs, videos and code blocks with a button in a free corner. Pictures are copied as the picture itself, GIFs and videos as their link.",
+    about: "Copy anything in a chat with one click: the message text with its formatting from the button at the end of the text, and pictures, GIFs, videos and code blocks with a button in a free corner. Pictures, GIFs and videos are copied as the file itself, not as a link.",
     authors: [{ name: "5406", id: 1062070744558870548n }],
     tags: ["Chat", "Utility"],
     patches: [

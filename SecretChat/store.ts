@@ -1,12 +1,21 @@
 /*
- * SecretChat – Keyring and per-chat state, saved in Vencord's DataStore (IndexedDB, not in the settings file)
+ * SecretChat – Keyring and per-chat state, saved in Vencord's DataStore (IndexedDB, not in the settings file) and as
+ * a copy in a file (keybackup.ts).
+ * Keys are never deleted, by nothing and nobody: without its key a message is lost forever. "Archived" is the most
+ * that happens to a key – it isn't used for sending anymore, but still opens everything sent with it.
  * SPDX-License-Identifier: GPL-3.0-or-later
  */
 
 import * as DataStore from "@api/DataStore";
+import { Logger } from "@utils/Logger";
+import { PluginNative } from "@utils/types";
 import { ChannelStore, showToast, useEffect, useReducer } from "@webpack/common";
 
 import { fromB64, keyFingerprint, keyIdOf, safetyCode, toB64 } from "./crypto";
+
+/** Missing on Android / in the browser: there is only Discord's storage */
+const Native = VencordNative.pluginHelpers["Unter das OS"] as PluginNative<typeof import("./native")> | undefined;
+const logger = new Logger("SecretChat");
 
 export interface KeyRecord {
     /** keyIdOf(key), sent with every message */
@@ -21,6 +30,8 @@ export interface KeyRecord {
     key: string;
     safety: string;
     created: number;
+    /** Not offered for sending anymore, only opens old messages. Choosing it for a chat brings it back */
+    archived?: boolean;
 }
 
 export interface PendingHandshake {
@@ -119,18 +130,48 @@ export function emit() {
     for (const l of listeners) l();
 }
 
-export function save() {
+export async function save() {
+    // Before the keyring is loaded (or if that failed) state is empty – saving it would wipe every key
+    if (!loaded) throw new Error("The keys aren't loaded yet");
     emit();
-    return DataStore.set(STORE_KEY, state);
+    await Promise.all([DataStore.set(STORE_KEY, state), backUp()]);
+}
+
+/** Open handshakes only make sense for a short time, they don't belong in the copy */
+async function backUp() {
+    try {
+        await Native?.writeKeyBackup?.(JSON.stringify({ ...state, pending: {}, joins: {} }));
+    } catch (e) {
+        logger.error("Could not write the key backup", e);
+    }
+}
+
+async function readBackup() {
+    try {
+        return await Native?.readKeyBackup?.() as Partial<State> | null | undefined;
+    } catch (e) {
+        logger.error("Could not read the key backup", e);
+    }
 }
 
 export async function loadState() {
-    const saved = await DataStore.get<Partial<State>>(STORE_KEY);
-    Object.assign(state, empty(), saved ?? {});
+    const backup = await readBackup();
+    let saved: Partial<State> | undefined;
+    try {
+        saved = await DataStore.get<Partial<State>>(STORE_KEY);
+    } catch (e) {
+        if (!backup) throw e;
+        logger.error("Discord's storage can't be read – using the key backup", e);
+    }
+    Object.assign(state, empty(), saved ?? backup ?? {});
+    // Keys that got lost in Discord's storage come back from the copy
+    const known = new Set(state.keys.map(k => k.id));
+    state.keys.push(...(backup?.keys ?? []).filter(k => !known.has(k.id)));
     keyBytes.clear();
     for (const k of state.keys) keyBytes.set(k.id, fromB64(k.key));
     loaded = true;
-    emit();
+    if (state.keys.length) await save();
+    else emit();
 }
 
 export const isLoaded = () => loaded;
@@ -234,9 +275,16 @@ function uniqueName(name: string) {
 
 /** Adds a key. Returns the existing record (and isNew false) if the same key is already in the keyring. */
 export async function addKey(key: Uint8Array, info: Pick<KeyRecord, "name" | "kind" | "partnerId" | "source" | "quantumSafe">) {
+    if (!loaded) throw new Error("The keys aren't loaded yet");
     const id = await keyIdOf(key);
     const existing = getKey(id);
-    if (existing) return { record: existing, isNew: false };
+    if (existing) {
+        if (existing.archived) {
+            delete existing.archived;
+            await save();
+        }
+        return { record: existing, isNew: false };
+    }
 
     const record: KeyRecord = {
         ...info,
@@ -252,10 +300,10 @@ export async function addKey(key: Uint8Array, info: Pick<KeyRecord, "name" | "ki
     return { record, isNew: true };
 }
 
-/** Old messages stay readable only while their key exists – so deleting is always the user's explicit choice */
-export async function deleteKey(id: string) {
-    state.keys = state.keys.filter(k => k.id !== id);
-    keyBytes.delete(id);
+/** No chat uses the key anymore. It stays saved, so everything sent with it stays readable */
+export async function archiveKey(id: string) {
+    const k = state.keys.find(k => k.id === id);
+    if (k) k.archived = true;
     for (const [ch, k] of Object.entries(state.channels)) if (k === id) delete state.channels[ch];
     for (const [ch, k] of Object.entries(state.lastUsed)) if (k === id) delete state.lastUsed[ch];
     for (const [ch, r] of Object.entries(state.rooms)) if (r.keyId === id) delete state.rooms[ch];
@@ -316,6 +364,8 @@ export async function setChannelKey(channelId: string, keyId: string | null) {
     if (keyId) {
         state.channels[channelId] = keyId;
         state.lastUsed[channelId] = keyId;
+        const k = getKey(keyId);
+        if (k?.archived) delete k.archived;
     } else {
         delete state.channels[channelId];
         // A 1:1 DM listed as a room: drop it from the rooms too, else the room key would keep encrypting
@@ -334,9 +384,10 @@ export async function toggleChannel(channelId: string) {
     const roomKey = roomKeyId(channelId);
     if (roomKey && !isOneToOne(channelId)) return refuseRoomChange(channelId, null), channelKey(channelId)?.id ?? roomKey;
     if (state.channels[channelId] || roomKey) return await setChannelKey(channelId, null), null;
+    const active = state.keys.filter(k => !k.archived);
     const id = state.lastUsed[channelId] && keyBytes.has(state.lastUsed[channelId])
         ? state.lastUsed[channelId]
-        : state.keys.length === 1 ? state.keys[0].id : null;
+        : active.length === 1 ? active[0].id : null;
     if (id) await setChannelKey(channelId, id);
     return id;
 }
@@ -360,8 +411,8 @@ export async function removeRoom(channelId: string) {
     await save();
 }
 
-/** The chat is gone (deleted, or you were removed): forget the room – and its key if nothing else uses it */
-export async function dropRoom(channelId: string, dropKey: boolean) {
+/** The chat is gone (deleted, or you were removed): forget the room – and archive its key if nothing else uses it */
+export async function dropRoom(channelId: string, retireKey: boolean) {
     const room = state.rooms[channelId];
     delete state.rooms[channelId];
     delete state.channels[channelId];
@@ -369,9 +420,9 @@ export async function dropRoom(channelId: string, dropKey: boolean) {
     delete state.invites[channelId];
     for (const [jid, j] of Object.entries(state.joins)) if (j.channelId === channelId) delete state.joins[jid];
     const keyId = room?.keyId;
-    if (dropKey && keyId && !Object.values(state.channels).includes(keyId) && !Object.values(state.rooms).some(r => r.keyId === keyId)) {
-        state.keys = state.keys.filter(k => k.id !== keyId);
-        keyBytes.delete(keyId);
+    if (retireKey && keyId && !Object.values(state.channels).includes(keyId) && !Object.values(state.rooms).some(r => r.keyId === keyId)) {
+        const k = state.keys.find(k => k.id === keyId);
+        if (k) k.archived = true;
     }
     await save();
 }

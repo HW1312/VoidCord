@@ -23,7 +23,7 @@ import { ageOf, MessageRef, refOf, removeMessage, STALE } from "./cleanup";
 import { answerHandshake, completeHandshakeKey, decodeText, encodeText, fromB64, HANDSHAKE_PUBLIC, keyFingerprint, keyIdOf, newHandshakeKeyPair, open, randomBytes, seal, toB64, toHex } from "./crypto";
 import { decrypted, LOCKED_TEXT, retryLocked } from "./messages";
 import { settings } from "./settings";
-import { addInvite, addKey, addRoom, deleteKey, dropRoom, emit, getKey, getKeyBytes, isDismissed, save, state } from "./store";
+import { addInvite, addKey, addRoom, archiveKey, dropRoom, emit, getKey, getKeyBytes, isDismissed, save, state } from "./store";
 import { openRoomsWindow } from "./window";
 
 const logger = new Logger("SecretChat");
@@ -309,7 +309,7 @@ export function isOwnedGroup(channelId: string) {
     return !!ch?.isGroupDM() && ch.ownerId === myId();
 }
 
-/** Removes everyone from the group, leaves it (an empty group is deleted by Discord) and forgets room and key */
+/** Removes everyone from the group, leaves it (an empty group is deleted by Discord) forgets the room and archives its key */
 export async function deleteRoomForEveryone(channelId: string) {
     const ch = ChannelStore.getChannel(channelId);
     const me = myId();
@@ -331,8 +331,7 @@ export async function deleteRoomForEveryone(channelId: string) {
 
 /**
  * Cleans up what belongs to chats that don't exist anymore (deleted or left while Discord was closed): their
- * invites, their rooms and the room keys nothing uses anymore. Keys you made yourself (new key, code, password)
- * stay. Runs when a SecretChat window opens – by then Discord has loaded its chats.
+ * invites and their rooms. Room keys nothing uses anymore are archived, never deleted. Runs when a SecretChat window opens – by then Discord has loaded its chats.
  */
 export async function pruneStale() {
     // Chats not loaded yet → everything would look deleted
@@ -347,7 +346,7 @@ export async function pruneStale() {
         || Object.values(state.rooms).some(r => r.keyId === keyId)
         || Object.values(state.invites).some(i => i.keyId === keyId);
     for (const k of [...state.keys]) {
-        if (k.source === "room" && !used(k.id)) await deleteKey(k.id);
+        if (k.source === "room" && !k.archived && !used(k.id)) await archiveKey(k.id);
     }
 }
 

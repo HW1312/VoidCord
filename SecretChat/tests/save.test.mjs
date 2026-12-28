@@ -34,7 +34,9 @@ function nativeFixture(result = { canceled: false, filePath: "C:\\Downloads\\pic
             writes.push({ path, bytes });
         } },
         https: {},
-        path: win32
+        path: win32,
+        "@main/utils/constants": { DATA_DIR: "C:\\Vencord" },
+        "./keybackup": {}
     });
     return { native, writes, dialogs, parent };
 }

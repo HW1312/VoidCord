@@ -340,7 +340,7 @@ function RoomItem({ room, active, onOpen }: { room: Room; active: boolean; onOpe
                     )}
                     <Button small wide variant="gray" disabled={deleting} onClick={() => removeRoom(room.channelId)}>Only remove from list</Button>
                     <Button small wide variant="plain" disabled={deleting} onClick={() => setConfirming(false)}>Cancel</Button>
-                    {owned && <span className={cl("hint")}>Deleting removes everyone, deletes the group with all messages and forgets the key.</span>}
+                    {owned && <span className={cl("hint")}>Deleting removes everyone, deletes the group with all messages. Its key is archived.</span>}
                 </div>
             )}
         </div>
