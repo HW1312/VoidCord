@@ -4,13 +4,13 @@
  * animation (no toast).
  *   - message text → button right at the end of the text (shown while the message is hovered): the original
  *     text with its markdown (**bold**, `code` …), so pasted into Discord it looks the same again
- *   - pictures / stickers → floating button in their corner: the picture itself (any format → PNG, main process)
+ *   - pictures / stickers → floating button in a free corner (see place.ts): the picture itself (any format → PNG, main process)
  *   - GIFs / videos → their link (the clipboard can't hold animations; pasted into Discord it shows the GIF)
  *   - code blocks → floating button in their corner: the code
  *
  * The floating button: one element on <body> (own React root, pointer-events only on the button) that follows
  * the mouse. What's under the mouse is found with elementsFromPoint, so Discord's hover overlays on pictures
- * don't get in the way, and nothing is injected into Discord's own React trees.
+ * don't get in the way (but only inside the message under the mouse, not behind menus and windows), and nothing is injected into Discord's own React trees.
  * SPDX-License-Identifier: GPL-3.0-or-later
  */
 
@@ -25,23 +25,18 @@ import { Message } from "@vencord/discord-types";
 import { createRoot, MessageStore, React, Tooltip, useEffect, useReducer, useRef, useState } from "@webpack/common";
 
 import { Icon, IconButton, ICONS, notify } from "../_ui";
+import { BUTTON, findSpot, Kind } from "./place";
 
 const Native = VencordNative.pluginHelpers.CopyAll as PluginNative<typeof import("./native")> | undefined;
 const logger = new Logger("CopyAll");
 const cl = classNameFactory("vc-copyall-");
 
-const BUTTON = 28;
 /** Pictures smaller than this are emojis, avatars, icons … – no button */
 const MIN_MEDIA = 48;
-
-type Kind = "code" | "image" | "gif" | "video";
 
 interface Target {
     kind: Kind;
     el: Element;
-    /** fixed position of the button */
-    x: number;
-    y: number;
     copy(): Promise<void>;
 }
 
@@ -91,12 +86,6 @@ function embedLinkOf(video: HTMLVideoElement) {
     return null;
 }
 
-/** Button in the top right corner, inside */
-function topRight(el: Element) {
-    const r = el.getBoundingClientRect();
-    return { x: r.right - BUTTON - 6, y: r.top + 6 };
-}
-
 function mediaTarget(stack: Element[]): Target | null {
     const media = stack.find((e): e is HTMLImageElement | HTMLVideoElement => (e instanceof HTMLImageElement || e instanceof HTMLVideoElement));
     if (!media || !inMessage(media)) return null;
@@ -111,15 +100,15 @@ function mediaTarget(stack: Element[]): Target | null {
         // GIF embeds loop without controls; real videos have Discord's player around them
         const link = embedLinkOf(media);
         const kind: Kind = link || media.loop ? "gif" : "video";
-        return { kind, el: media, ...topRight(media), copy: () => copyToClipboard(link ?? originalUrl(src, true)) };
+        return { kind, el: media, copy: () => copyToClipboard(link ?? originalUrl(src, true)) };
     }
 
     const src = media.currentSrc || media.src;
     if (!src) return null;
     if (isAnimatedSrc(src)) {
-        return { kind: "gif", el: media, ...topRight(media), copy: () => copyToClipboard(originalUrl(src, true)) };
+        return { kind: "gif", el: media, copy: () => copyToClipboard(originalUrl(src, true)) };
     }
-    return { kind: "image", el: media, ...topRight(media), copy: () => copyImage(originalUrl(src, false)) };
+    return { kind: "image", el: media, copy: () => copyImage(originalUrl(src, false)) };
 }
 
 /** Code blocks get the floating button in their corner (the message text itself: hover toolbar, see below) */
@@ -127,7 +116,7 @@ function codeTarget(stack: Element[]): Target | null {
     const block = stack[0]?.closest("pre");
     if (!block || !block.closest('[id^="message-content-"]') || !inMessage(block)) return null;
     const code = block.querySelector("code") ?? block;
-    return { kind: "code", el: block, ...topRight(block), copy: () => copyToClipboard(code.textContent ?? "") };
+    return { kind: "code", el: block, copy: () => copyToClipboard(code.textContent ?? "") };
 }
 
 // ---------------------------------------------------------------- Message text: button at the end of the text
@@ -225,7 +214,7 @@ async function copyImage(url: string) {
 
 // ---------------------------------------------------------------- Following the mouse
 
-let current: Target | null = null;
+let current: (Target & { x: number; y: number; }) | null = null;
 /** changes with every new target, so the button (and its copy animation) starts fresh */
 let generation = 0;
 let hideTimer: ReturnType<typeof setTimeout> | undefined;
@@ -236,13 +225,16 @@ let host: HTMLDivElement | null = null;
 let root: ReturnType<typeof createRoot> | null = null;
 let frame = 0;
 let lastX = 0, lastY = 0;
+let lastEl: Element | null = null;
 
 function setTarget(t: Target | null) {
     if (t) {
         clearTimeout(hideTimer);
         hideTimer = undefined;
-        if (t.el !== current?.el) generation++;
-        current = t;
+        // Stays where it is while the mouse moves over the same picture
+        if (t.el === current?.el && t.kind === current.kind) return void Object.assign(current, t);
+        generation++;
+        current = { ...t, ...findSpot(t.el, t.kind) };
         emit();
     } else if (current && !hideTimer) {
         // A short grace period: the mouse is on its way to the button
@@ -252,12 +244,16 @@ function setTarget(t: Target | null) {
 
 function update() {
     frame = 0;
-    const stack = document.elementsFromPoint(lastX, lastY);
-    if (stack[0] && host?.contains(stack[0])) {
+    if (lastEl && host?.contains(lastEl)) {
         clearTimeout(hideTimer);
         hideTimer = undefined;
         return;
     }
+    // Only in the message under the mouse: a picture behind an open menu or window isn't meant. Also saves the lookup
+    // (it forces a layout) everywhere outside the chat and in messages without pictures and code
+    const message = lastEl?.closest('[id^="chat-messages-"]');
+    if (!message?.querySelector("img, video, pre")) return setTarget(null);
+    const stack = document.elementsFromPoint(lastX, lastY).filter(e => message.contains(e));
     setTarget(mediaTarget(stack) ?? codeTarget(stack));
 }
 
@@ -265,14 +261,20 @@ function onMouseMove(e: MouseEvent) {
     if (e.buttons) return; // selecting text or dragging
     lastX = e.clientX;
     lastY = e.clientY;
+    lastEl = e.target instanceof Element ? e.target : null;
     // Looking up what's under the mouse forces a layout – 16 times a second is enough, not once per frame
     if (!frame) frame = window.setTimeout(update, 60);
 }
 
-function onScroll() {
+function hide() {
     if (!current) return;
     current = null;
     emit();
+}
+
+/** A click on the picture opens it: the button must not stay on top of the window that appears */
+function onPointerDown(e: PointerEvent) {
+    if (!host?.contains(e.target as Node)) hide();
 }
 
 function CopyLayer() {
@@ -306,7 +308,7 @@ function CopyLayer() {
 export default definePlugin({
     name: "CopyAll",
     description: "Copy buttons for everything in the chat: message text (with its formatting), code blocks, pictures, stickers, GIFs and videos",
-    about: "Copy anything in a chat with one click: the message text with its formatting from the button at the end of the text, and pictures, GIFs, videos and code blocks with the button in their corner. Pictures are copied as the picture itself, GIFs and videos as their link.",
+    about: "Copy anything in a chat with one click: the message text with its formatting from the button at the end of the text, and pictures, GIFs, videos and code blocks with a button in a free corner. Pictures are copied as the picture itself, GIFs and videos as their link.",
     authors: [{ name: "5406", id: 1062070744558870548n }],
     tags: ["Chat", "Utility"],
     patches: [
@@ -332,17 +334,20 @@ export default definePlugin({
         root = createRoot(host);
         root.render(<CopyLayer />);
         document.addEventListener("mousemove", onMouseMove, { passive: true });
-        document.addEventListener("scroll", onScroll, { capture: true, passive: true });
+        document.addEventListener("scroll", hide, { capture: true, passive: true });
+        document.addEventListener("pointerdown", onPointerDown, true);
     },
 
     stop() {
         document.removeEventListener("mousemove", onMouseMove);
-        document.removeEventListener("scroll", onScroll, { capture: true });
+        document.removeEventListener("scroll", hide, { capture: true });
+        document.removeEventListener("pointerdown", onPointerDown, true);
         clearTimeout(frame);
         frame = 0;
         clearTimeout(hideTimer);
         hideTimer = undefined;
         current = null;
+        lastEl = null;
         root?.unmount();
         root = null;
         host?.remove();
