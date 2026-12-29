@@ -14,11 +14,11 @@ import { ChannelStore, MessageStore, UserStore } from "@webpack/common";
 
 import { notify } from "../_ui";
 import { ageOf, MessageRef, refOf, removeMessage, STALE } from "./cleanup";
-import { answerHandshake, completeHandshakeKey, decryptEnvelope, encodeText, encryptMessage, fromB64, HANDSHAKE_PUBLIC, newHandshakeKeyPair, open, parseMessage, randomBytes, RUNE_MARKER, seal, toB64, toHex } from "./crypto";
+import { answerHandshake, completeHandshakeKey, decryptEnvelope, encodeText, encryptMessage, fromB64, HANDSHAKE_PUBLIC, newHandshakeKeyPair, open, parseMessage, randomBytes, RUNE_MARKER, toB64, toHex } from "./crypto";
 import { takeFile } from "./files";
 import { onRoomDeleted, onRoomMessage, processRoomMessage, roomMessages } from "./rooms";
 import { settings } from "./settings";
-import { addKey, cancelPending, channelKey, containsInviteCode, deleteKey, emit, getKey, getKeyBytes, isLoaded, KeyRecord, save, setChannelKey, state } from "./store";
+import { addKey, archiveKey, cancelPending, channelKey, containsInviteCode, emit, getKey, getKeyBytes, isLoaded, KeyRecord, save, setChannelKey, state } from "./store";
 import { processTransferMessage, transferMessages } from "./transfer";
 import { takeVoiceSend } from "./voice";
 
@@ -172,12 +172,14 @@ async function completeHandshake(hs: Handshake) {
     }
 }
 
-// ---------------------------------------------------------------- Deleting a key for everyone
+// ---------------------------------------------------------------- Someone deleted a key for everyone
 
 /**
+ * Older versions can ask the others to delete a key too. Here nobody can delete a key: it is only archived, so the
+ * chat stops using it (the others can't read it anymore) and the old messages stay readable.
  * "🔑 SC1D.<key id>.<proof>" – the proof is an empty ChaCha20-Poly1305 seal with the key itself, so only someone
  * who has the key can ask to delete it (Discord or anyone else can't make the others lose their key).
- * 1:1 keys go into the DM with the partner, group keys into every chat that uses them.
+ * 1:1 keys come in the DM with the partner, group keys into every chat that uses them.
  */
 const DELETE_RE = /^🔑 SC1D\.([0-9a-f]{8})\.([A-Za-z0-9_-]{30,60})$/;
 const deleteAad = (keyId: string, authorId: string) => encodeText(`SC1D|${keyId}|${authorId}`);
@@ -198,26 +200,6 @@ function dismissRooms(keyId: string, channelIds: string[]) {
     for (const id of channelIds) if (!state.dismissed.includes(`${id}:${keyId}`)) state.dismissed.push(`${id}:${keyId}`);
 }
 
-/** Sends the delete request (DM with the partner / every chat with the group key), then deletes the key here. False if there is nowhere to send it. */
-export async function deleteKeyForBoth(record: KeyRecord) {
-    const me = myId();
-    const key = getKeyBytes(record.id);
-    const channelIds = record.kind === "group"
-        ? chatsWithKey(record.id)
-        : [record.partnerId && ChannelStore.getDMFromUserId(record.partnerId)].filter(Boolean) as string[];
-    if (!me || !key || !channelIds.length) return false;
-    for (const channelId of channelIds) {
-        const nonce = randomBytes(12);
-        const proof = new Uint8Array(12 + 16);
-        proof.set(nonce);
-        proof.set(seal(key, nonce, new Uint8Array(0), deleteAad(record.id, me)), 12);
-        sendMessage(channelId, { content: `🔑 SC1D.${record.id}.${toB64(proof)}` }, false);
-    }
-    if (record.kind === "group") dismissRooms(record.id, channelIds);
-    await deleteKey(record.id);
-    return true;
-}
-
 function onDeleteRequest(keyId: string, proofText: string, authorId: string, channelId: string) {
     const record = getKey(keyId);
     const key = getKeyBytes(keyId);
@@ -233,14 +215,14 @@ function onDeleteRequest(keyId: string, proofText: string, authorId: string, cha
         return;
     }
     setTimeout(async () => {
-        if (!getKey(keyId)) return;
+        if (!getKey(keyId) || record.archived) return;
         if (record.kind === "group") dismissRooms(keyId, chatsWithKey(keyId));
-        await deleteKey(keyId);
+        await archiveKey(keyId);
         if (authorId === me) return;
         notify({
             title: record.kind === "group"
-                ? `${userName(authorId)} deleted the group key “${record.name}” for everyone`
-                : `${userName(authorId)} deleted your encrypted chat key – start a new encrypted chat to talk securely again`,
+                ? `${userName(authorId)} deleted the group key “${record.name}” – your copy is archived, old messages stay readable`
+                : `${userName(authorId)} deleted your encrypted chat key – old messages stay readable for you. Start a new encrypted chat to talk securely again`,
             kind: "attention",
             app: "Unter das OS"
         });

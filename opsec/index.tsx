@@ -9,6 +9,7 @@
 
 import { definePluginSettings } from "@api/Settings";
 import { getUserSettingLazy } from "@api/UserSettings";
+import { openImageModal } from "@utils/discord";
 import { Logger } from "@utils/Logger";
 import definePlugin, { OptionType, PluginSettingBooleanDef } from "@utils/types";
 import { CloudUpload } from "@vencord/discord-types";
@@ -17,6 +18,7 @@ import { FluxDispatcher } from "@webpack/common";
 import { titleBarPatch, titleBarSlot } from "../_ui";
 import { setBlocklistEnabled } from "./blocklist";
 import { askEdit, editImage, isEditableImage } from "./editor";
+import { afterDiscord, isImageClick } from "./imageClick";
 import { analyzeUrl, BLOCKLIST_ATTR, buildDangerCss, cleanText, cleanUrl, isBlocklisted, isOfficialHost, LinkAnalysis } from "./links";
 import { isMediaFile, randomFilename, stripMetadata } from "./metadata";
 import { Config, CONFIG_KEYS, ConfigKey, PRESETS, Profile, resolveConfig } from "./profiles";
@@ -306,6 +308,20 @@ function openExternal(url: string) {
     VencordNative.native.openExternal(url);
 }
 
+/** Shows the picture under Discord's link, from Discord's own servers. false = there is no picture (yet) */
+function openInDiscord(anchor: HTMLAnchorElement) {
+    const src = anchor.dataset.safeSrc;
+    const img = anchor.parentElement?.querySelector("img");
+    if (!src || !isOfficialHost(new URL(src, location.href).hostname)) return false;
+    const url = new URL(src, location.href);
+    for (const p of ["width", "height"]) url.searchParams.delete(p);
+    const { width, height } = (img ?? anchor).getBoundingClientRect();
+    // The small picture only has the proportions, the window shows it as large as it fits
+    const scale = Math.max(1, 1600 / Math.max(width, height, 1));
+    openImageModal({ url: url.toString(), original: anchor.href, width: Math.round(width * scale), height: Math.round(height * scale) });
+    return true;
+}
+
 function onLinkClick(e: MouseEvent) {
     if (!running || (e.type === "auxclick" && e.button !== 1)) return;
 
@@ -330,13 +346,13 @@ function onLinkClick(e: MouseEvent) {
     const cleaned = c.cleanClickedLinks ? cleanUrl(href) : href;
     const confirm = analysis.risk !== "none" || (c.confirmExternalLinks && !isOfficialHost(host));
 
+    const open = () => confirm ? showLinkWarning(cleaned, analysis, () => openExternal(cleaned)) : openExternal(cleaned);
+    if (isImageClick(e, anchor)) return afterDiscord(e, () => openInDiscord(anchor) || open());
     if (!confirm && cleaned === href) return;
 
     e.preventDefault();
     e.stopImmediatePropagation();
-
-    if (confirm) showLinkWarning(cleaned, analysis, () => openExternal(cleaned));
-    else openExternal(cleaned);
+    open();
 }
 
 let dangerStyle: HTMLStyleElement | null = null;

@@ -14,15 +14,15 @@ import { Channel, Message } from "@vencord/discord-types";
 import { ChannelStore, showToast, Tooltip, UserStore, useState } from "@webpack/common";
 import type { ReactNode } from "react";
 
-import { Avatar as KitAvatar, Button, PluginArtwork, confirm, openAlert, Empty, Glyph, Icon, IconButton, ICONS, LinkRow, Note, openWindow, Pill, Pills, Row, Section, Segmented, Sheet, State, TextField } from "../_ui";
+import { Avatar as KitAvatar, Button, PluginArtwork, confirm, Empty, Glyph, Icon, IconButton, ICONS, LinkRow, Note, openWindow, Pill, Pills, Row, Section, Segmented, Sheet, State, TextField } from "../_ui";
 import { RoomCard } from "./area";
-import { LOCK_ICON, SHIELD_ICON, UNLOCK_ICON, USERS_ICON } from "./icons";
+import { ARCHIVE_ICON, LOCK_ICON, SHIELD_ICON, UNLOCK_ICON, USERS_ICON } from "./icons";
 import { SecretLogo } from "./logo";
 import { keyFromPassword, randomBytes } from "./crypto";
-import { acceptHandshake, cancelRequest, chatsWithKey, declineHandshake, decrypted, deleteKeyForBoth, handshakes, keyDeletes, lockedKeyId, retryLocked, startHandshake } from "./messages";
+import { acceptHandshake, cancelRequest, chatsWithKey, declineHandshake, decrypted, handshakes, keyDeletes, lockedKeyId, retryLocked, startHandshake } from "./messages";
 import { chatLabel, makeRoom, pruneStale, roomMessages } from "./rooms";
 import { settings } from "./settings";
-import { addKey, channelKey, deleteKey, getKey, inviteCode, KeyRecord, parseInviteCode, renameKey, setChannelKey, toggleChannel, useStore } from "./store";
+import { addKey, archiveKey, channelKey, getKey, inviteCode, KeyRecord, parseInviteCode, renameKey, setChannelKey, toggleChannel, useStore } from "./store";
 import { TransferCard, transferMessages } from "./transfer";
 import { openUnlockWindow, openVaultWindow, vaultStatus } from "./vault";
 
@@ -112,43 +112,14 @@ export function RenameField({ initial, onDone }: { initial: string; onDone(name:
     );
 }
 
-async function confirmDelete(k: KeyRecord) {
-    if (k.kind === "private" && k.partnerId) {
-        const partner = userName(k.partnerId);
-        const choice = await openAlert({
-            title: `Delete “${k.name}”?`,
-            body: `Messages sent with this key can't be read anymore. “For both” also deletes it on ${partner}'s PC as soon as their Unter das OS sees the request in your DM.`,
-            icon: ICONS.trash,
-            iconColor: "red",
-            buttons: [{ label: "Cancel" }, { label: "Only for me", variant: "gray" }, { label: "Delete for both", variant: "destructive" }]
-        });
-        if (choice === 1) deleteKey(k.id);
-        else if (choice === 2 && !await deleteKeyForBoth(k)) {
-            showToast({ text: `No DM with ${partner} – deleted only for you` });
-            deleteKey(k.id);
-        }
-        return;
-    }
-    const chats = k.kind === "group" ? chatsWithKey(k.id) : [];
-    if (chats.length) {
-        const choice = await openAlert({
-            title: `Delete “${k.name}”?`,
-            body: `Messages sent with this key can't be read anymore. “For everyone” also deletes it for the others in ${chats.length === 1 ? chatLabel(chats[0]) : `${chats.length} chats`} as soon as their Unter das OS sees the request.`,
-            icon: ICONS.trash,
-            iconColor: "red",
-            buttons: [{ label: "Cancel" }, { label: "Only for me", variant: "gray" }, { label: "Delete for everyone", variant: "destructive" }]
-        });
-        if (choice === 1) deleteKey(k.id);
-        else if (choice === 2) await deleteKeyForBoth(k);
-        return;
-    }
+async function confirmArchive(k: KeyRecord) {
+    const chats = chatsWithKey(k.id);
     const ok = await confirm({
-        title: `Delete “${k.name}”?`,
-        body: "Messages sent with this key can't be read on this PC anymore.",
-        confirmText: "Delete key",
-        destructive: true
+        title: `Archive “${k.name}”?`,
+        body: `The key isn't used for sending anymore${chats.length ? `, and encryption is turned off in ${chats.length === 1 ? chatLabel(chats[0]) : `${chats.length} chats`}` : ""}. It is never deleted: old messages stay readable, and you can use it again at any time.`,
+        confirmText: "Archive key"
     });
-    if (ok) deleteKey(k.id);
+    if (ok) archiveKey(k.id);
 }
 
 // ---------------------------------------------------------------- Window for one chat
@@ -177,7 +148,7 @@ function KeyRow({ k, selected, onClick }: { k: KeyRecord; selected: boolean; onC
                         </Tooltip>
                     )}
                     {k.source === "handshake" && !k.quantumSafe && (
-                        <Tooltip text="Made with the older ECDH-only handshake. Delete it and connect again for a quantum-safe key.">
+                        <Tooltip text="Made with the older ECDH-only handshake. Archive it and connect again for a quantum-safe key.">
                             {p => <span {...p} className={classes(cl("pq"), cl("pq-old"))}>Not quantum-safe</span>}
                         </Tooltip>
                     )}
@@ -190,7 +161,7 @@ function KeyRow({ k, selected, onClick }: { k: KeyRecord; selected: boolean; onC
                         {k.kind === "group" && (
                             <IconButton icon={ICONS.copy} label="Copy code" onClick={() => copyWithToast(inviteCode(k), "Code copied")} />
                         )}
-                        <IconButton icon={ICONS.trash} label="Delete" destructive onClick={() => confirmDelete(k)} />
+                        {!k.archived && <IconButton icon={ARCHIVE_ICON} label="Archive" onClick={() => confirmArchive(k)} />}
                     </span>
                     <span className={cl("key-check")}>{selected && <Icon path={ICONS.check} size={16} />}</span>
                 </span>
@@ -209,23 +180,35 @@ function KeyList({ keys, current, channelId }: { keys: KeyRecord[]; current: str
     );
 }
 
+/** Keys that aren't used anymore. Choosing one turns it on in this chat again */
+function ArchivedKeys({ kind, current, channelId }: { kind: KeyRecord["kind"]; current: string | null; channelId: string; }) {
+    const keys = useStore().keys.filter(k => k.archived && k.kind === kind);
+    if (!keys.length) return null;
+    return (
+        <Section title="Archived" footer="Still opens old messages. Click a key to use it in this chat again.">
+            <KeyList keys={keys} current={current} channelId={channelId} />
+        </Section>
+    );
+}
+
 function PrivateTab({ channel, current }: { channel: Channel; current: string | null; }) {
     const s = useStore();
     const me = UserStore.getCurrentUser()?.id;
     const recipients: string[] = (channel.recipients ?? []).filter(id => id !== me);
     const keys = s.keys
-        .filter(k => k.kind === "private")
+        .filter(k => k.kind === "private" && !k.archived)
         // People in this chat first
         .sort((a, b) => Number(recipients.includes(b.partnerId!)) - Number(recipients.includes(a.partnerId!)));
     const connected = new Set(keys.map(k => k.partnerId));
     const candidates = recipients.filter(id => !connected.has(id));
     const waiting = new Set(Object.values(s.pending).map(p => p.to));
 
+    const archived = <ArchivedKeys kind="private" current={current} channelId={channel.id} />;
     if (!keys.length && !candidates.length) {
-        return <Empty icon={ICONS.user} title="No 1:1 keys yet" hint="Right-click someone → Start encrypted chat" />;
+        return <><Empty icon={ICONS.user} title="No 1:1 keys yet" hint="Right-click someone → Start encrypted chat" />{archived}</>;
     }
 
-    return (
+    return (<>
         <Section>
             <KeyList keys={keys} current={current} channelId={channel.id} />
             {candidates.map(id => waiting.has(id) ? (
@@ -252,12 +235,13 @@ function PrivateTab({ channel, current }: { channel: Channel; current: string | 
                 />
             ))}
         </Section>
-    );
+        {archived}
+    </>);
 }
 
 function GroupTab({ channel, current }: { channel: Channel; current: string | null; }) {
     const s = useStore();
-    const keys = s.keys.filter(k => k.kind === "group");
+    const keys = s.keys.filter(k => k.kind === "group" && !k.archived);
     // Group chats get their key with "Make secret room" (handed to every member automatically) – no code / password
     const shareInChat = !channel.isDM?.();
     const [panel, setPanel] = useState<"new" | "code" | null>(keys.length || shareInChat ? null : "new");
@@ -302,6 +286,7 @@ function GroupTab({ channel, current }: { channel: Channel; current: string | nu
                     <KeyList keys={keys} current={current} channelId={channel.id} />
                 </Section>
             )}
+            <ArchivedKeys kind="group" current={current} channelId={channel.id} />
 
             {!shareInChat && <Pills>
                 <Pill icon={ICONS.plus} selected={panel === "new"} onClick={() => setPanel(panel === "new" ? null : "new")}>New key</Pill>

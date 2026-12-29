@@ -5,10 +5,13 @@
  * SPDX-License-Identifier: GPL-3.0-or-later
  */
 
+import { DATA_DIR } from "@main/utils/constants";
 import { BrowserWindow, dialog, IpcMainInvokeEvent } from "electron";
 import { writeFile } from "fs/promises";
 import { request } from "https";
-import { basename } from "path";
+import { basename, join } from "path";
+
+import { readBackup, writeBackup } from "./keybackup";
 
 const HOSTS = new Set(["cdn.discordapp.com", "media.discordapp.net", "files.catbox.moe"]);
 /** Encrypted files are at most the Nitro upload limit */
@@ -57,6 +60,11 @@ function get(url: string, redirects: number): Promise<Uint8Array> {
 export function download(_: IpcMainInvokeEvent, url: string) {
     return get(url, 3);
 }
+
+const KEY_FILE = join(DATA_DIR, "SecretChat", "keys.json");
+
+export const readKeyBackup = (_: IpcMainInvokeEvent) => readBackup(KEY_FILE);
+export const writeKeyBackup = (_: IpcMainInvokeEvent, json: string) => writeBackup(KEY_FILE, json);
 
 /** Save only to a path explicitly chosen by the user; false means the dialog was cancelled. */
 export async function save(event: IpcMainInvokeEvent, data: Uint8Array, name: string) {

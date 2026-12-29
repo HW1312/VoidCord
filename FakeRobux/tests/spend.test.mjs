@@ -50,7 +50,7 @@ function fixture() {
             }
         },
         "@utils/types": { __esModule: true, default: plugin => plugin, OptionType: {} },
-        "../_ui": { titleBarSlot: () => () => null },
+        "../_ui": { titleBarPatch: () => ({}), titleBarSlot: () => () => null },
         "./ui": { renderTitleBarButton: () => null, SettingsPanel: () => null }
     });
     return { plugin, store };
